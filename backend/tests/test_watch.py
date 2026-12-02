@@ -72,7 +72,11 @@ def test_summary_counts_fresh_matching_postings(tmp_path):
         "2026-11-18T00:00:00+00:00", seen=[])
     classify_all(db, {}, tmp_path)
     score_all(db, Profile(id="me", skills={"python": 3}, role_weights={"software": 1.0, "ml": 1.0}), NOW)
-    assert watched_summary(db, "me", NOW)[0]["fresh_matches"] == 1
+    (zed,) = watched_summary(db, "me", NOW)
+    assert zed["fresh_matches"] == 1
+    (job,) = zed["fresh_jobs"]  # the new posting itself, with its link
+    assert (job["title"], job["url"], job["posted"]) == ("ML Engineer", "https://boards.greenhouse.io/zed/jobs/3", "2026-11-16")
+    assert job["score"] > 0
 
 
 def test_api_filter_flag_and_unwatch(tmp_path):

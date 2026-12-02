@@ -1,6 +1,7 @@
 "use client";
 
 import type { Job, JobEdit, Meta } from "@/lib/api";
+import { scoreClass } from "@/lib/score";
 
 type Props = {
   rows: Job[];
@@ -27,11 +28,6 @@ export const STATUS_ROW: Record<string, string> = {
   saved: "bg-sky-50 dark:bg-sky-950/30",
 };
 
-function scoreClass(score: number): string {
-  if (score >= 80) return "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300";
-  if (score >= 60) return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
-  return "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400";
-}
 const control = "rounded border border-zinc-300 bg-transparent px-1.5 py-1 text-sm dark:border-zinc-700";
 
 export default function JobsTable({ rows, meta, edits, onSave, onDraft, onLabel }: Props) {

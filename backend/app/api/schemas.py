@@ -87,6 +87,26 @@ class Profile(BaseModel):
     skills: Dict[str, int] = Field(default_factory=dict)
     weights: Dict[str, float] = Field(default_factory=dict)  # tuned weight per score part; empty = defaults
     languages: List[str] = Field(default_factory=list, max_length=20)  # spoken languages besides English
+    resume_id: Optional[int] = None  # the uploaded resume this profile was built from
+
+
+class ResumeUpload(BaseModel):
+    """A resume uploaded on the Profile page. Only these details are kept, never the file."""
+
+    id: int
+    filename: str
+    size_bytes: int
+    pages: int
+    sha256: str  # tells a re-upload of the same file from a new version
+    skills: int  # skills read from it
+    years_experience: int
+    uploaded_at: str
+
+
+class ResumeDraft(BaseModel):
+    profile: Profile  # the draft to review; profile.resume_id points at the upload
+    resume: ResumeUpload
+    same_file_as: Optional[ResumeUpload] = None  # an earlier upload of exactly this file, if any
 
 
 class ProfileState(BaseModel):
@@ -94,12 +114,26 @@ class ProfileState(BaseModel):
     source: str  # "board" (saved here), "file" (PROFILE_YAML or config/profile.yaml) or "none"
     known_skills: List[str]
     role_families: List[str]
+    resume: Optional[ResumeUpload] = None  # the upload the saved profile was built from
+    resumes: List[ResumeUpload] = []  # every upload, newest first
 
 
 class ProfileSaved(BaseModel):
     scored: int
     strong: int
     ineligible: int
+
+
+class FreshJob(BaseModel):
+    """A new posting at a company you applied to that fits your profile and you haven't acted on yet."""
+
+    id: str
+    title: str
+    url: str
+    location: str
+    also_in: str = ""
+    posted: str  # YYYY-MM-DD, posting date (first seen when the source gives none)
+    score: int
 
 
 class WatchedCompany(BaseModel):
@@ -109,6 +143,7 @@ class WatchedCompany(BaseModel):
     added_at: str
     open_matches: int  # open jobs there that fit your profile
     fresh_matches: int  # of those, posted this week and not acted on yet
+    fresh_jobs: List[FreshJob] = []  # those postings, best match first (up to 10)
 
 
 class MatchLabel(BaseModel):

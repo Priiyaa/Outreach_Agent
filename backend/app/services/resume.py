@@ -25,6 +25,11 @@ class ResumeError(ValueError):
 
 def pdf_text(data: bytes) -> str:
     """The text of a PDF. Raises ResumeError for anything that isn't a readable, text-based PDF."""
+    return read_pdf(data)[0]
+
+
+def read_pdf(data: bytes) -> tuple[str, int]:
+    """(text, page count) of a PDF. Raises ResumeError for anything that isn't a readable, text-based PDF."""
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
@@ -34,12 +39,13 @@ def pdf_text(data: bytes) -> str:
         raise ResumeError("That file isn't a PDF.")
     try:
         reader = PdfReader(io.BytesIO(data))
+        pages = len(reader.pages)
         text = "\n".join(page.extract_text() or "" for page in reader.pages[:10])
     except (PdfReadError, ValueError, KeyError) as exc:
         raise ResumeError(f"Could not read the PDF: {exc}") from None
     if len(text.strip()) < 100:
         raise ResumeError("No text found in the PDF. Is it a scanned image? Export it from Word or Docs as a PDF instead.")
-    return text
+    return text, pages
 
 
 # ---- years of experience ----------------------------------------------------------------------------------
@@ -138,4 +144,5 @@ def draft_profile(text: str, current: Profile | None, today: date | None = None)
         "role_weights": dict(base.role_weights),
         "skills": skill_weights(text),
         "languages": list(base.languages),
+        "resume_id": base.resume_id,
     }

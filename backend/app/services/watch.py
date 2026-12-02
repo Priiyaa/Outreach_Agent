@@ -13,6 +13,7 @@ from ..domain import DIRECT_SOURCES
 from .ats_urls import parse_ats_url
 
 FRESH_DAYS = 7  # "fresh" postings: posted (or first seen) within this many days
+FRESH_JOBS_SHOWN = 10  # new matching postings listed per company, best match first
 
 
 def board_for(source: str, board: str, url: str) -> tuple[str, str]:
@@ -72,12 +73,25 @@ def watched_summary(db, profile: str, now: datetime | None = None) -> list[dict]
             "WHERE j.closed_at IS NULL AND j.company_key IN (SELECT company_key FROM watched_companies) "
             "GROUP BY j.company_key", cutoff=cutoff, profile=profile)
     }
+    fresh_jobs: dict[str, list[dict]] = {}
+    for r in db.query(
+            "SELECT j.id, j.company_key, j.title, j.url, j.location, j.also_in, "
+            "COALESCE(NULLIF(j.posted_at, ''), j.first_seen) AS posted, m.score "
+            "FROM jobs j JOIN job_matches m ON m.job_id = j.id AND m.profile = :profile "
+            "WHERE j.closed_at IS NULL AND j.status = 'new' AND COALESCE(NULLIF(j.posted_at, ''), j.first_seen) >= :cutoff "
+            "AND j.company_key IN (SELECT company_key FROM watched_companies) "
+            "ORDER BY m.score DESC, posted DESC, j.title", cutoff=cutoff, profile=profile):
+        jobs = fresh_jobs.setdefault(r["company_key"], [])
+        if len(jobs) < FRESH_JOBS_SHOWN:
+            jobs.append({"id": r["id"], "title": r["title"], "url": r["url"], "location": r["location"],
+                         "also_in": r["also_in"] or "", "posted": str(r["posted"])[:10], "score": int(r["score"])})
     out: dict[str, dict] = {}
     for r in db.query("SELECT company_key, source, board, name, added_at FROM watched_companies ORDER BY name"):
         item = out.setdefault(r["company_key"], {
             "company_key": r["company_key"], "company": r["name"], "boards": [], "added_at": r["added_at"],
             "open_matches": int((counts.get(r["company_key"]) or {}).get("open_matches") or 0),
             "fresh_matches": int((counts.get(r["company_key"]) or {}).get("fresh") or 0),
+            "fresh_jobs": fresh_jobs.get(r["company_key"], []),
         })
         if r["board"]:
             item["boards"].append(f"{r['source']}:{r['board']}")

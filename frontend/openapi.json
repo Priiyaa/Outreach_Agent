@@ -946,9 +946,20 @@
     "/api/profile/resume": {
       "post": {
         "summary": "Read Resume",
-        "description": "Body: the resume PDF (raw bytes). Returns a draft profile to review; nothing is saved and the file is dropped.",
+        "description": "Body: the resume PDF (raw bytes); `filename`: its name. Returns a draft profile to review. The upload is\nrecorded (name, size, pages, a fingerprint and what was read from it) but the file itself is dropped.",
         "operationId": "read_resume_api_profile_resume_post",
         "parameters": [
+          {
+            "name": "filename",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 500,
+              "default": "",
+              "title": "Filename"
+            }
+          },
           {
             "name": "authorization",
             "in": "header",
@@ -972,7 +983,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Profile"
+                  "$ref": "#/components/schemas/ResumeDraft"
                 }
               }
             }
@@ -1185,6 +1196,50 @@
           "error"
         ],
         "title": "FetchStatus"
+      },
+      "FreshJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "also_in": {
+            "type": "string",
+            "title": "Also In",
+            "default": ""
+          },
+          "posted": {
+            "type": "string",
+            "title": "Posted"
+          },
+          "score": {
+            "type": "integer",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "url",
+          "location",
+          "posted",
+          "score"
+        ],
+        "title": "FreshJob",
+        "description": "A new posting at a company you applied to that fits your profile and you haven't acted on yet."
       },
       "HTTPValidationError": {
         "properties": {
@@ -1560,6 +1615,17 @@
             "type": "array",
             "maxItems": 20,
             "title": "Languages"
+          },
+          "resume_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Id"
           }
         },
         "type": "object",
@@ -1618,6 +1684,24 @@
             },
             "type": "array",
             "title": "Role Families"
+          },
+          "resume": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumeUpload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resumes": {
+            "items": {
+              "$ref": "#/components/schemas/ResumeUpload"
+            },
+            "type": "array",
+            "title": "Resumes",
+            "default": []
           }
         },
         "type": "object",
@@ -1628,6 +1712,81 @@
           "role_families"
         ],
         "title": "ProfileState"
+      },
+      "ResumeDraft": {
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "resume": {
+            "$ref": "#/components/schemas/ResumeUpload"
+          },
+          "same_file_as": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumeUpload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile",
+          "resume"
+        ],
+        "title": "ResumeDraft"
+      },
+      "ResumeUpload": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "skills": {
+            "type": "integer",
+            "title": "Skills"
+          },
+          "years_experience": {
+            "type": "integer",
+            "title": "Years Experience"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "title": "Uploaded At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "filename",
+          "size_bytes",
+          "pages",
+          "sha256",
+          "skills",
+          "years_experience",
+          "uploaded_at"
+        ],
+        "title": "ResumeUpload",
+        "description": "A resume uploaded on the Profile page. Only these details are kept, never the file."
       },
       "Saved": {
         "properties": {
@@ -1710,6 +1869,14 @@
           "fresh_matches": {
             "type": "integer",
             "title": "Fresh Matches"
+          },
+          "fresh_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/FreshJob"
+            },
+            "type": "array",
+            "title": "Fresh Jobs",
+            "default": []
           }
         },
         "type": "object",

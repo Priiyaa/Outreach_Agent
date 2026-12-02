@@ -139,14 +139,26 @@ def test_profile_save_rescores_and_wins_over_file(client, monkeypatch):
     assert client.put("/api/profile", json={**body, "role_weights": {"ai": 2}}).status_code == 422
 
 
-def test_resume_upload_returns_a_draft_and_saves_nothing(client, monkeypatch):
+def test_resume_upload_returns_a_draft_and_records_the_upload_not_the_file(client, monkeypatch):
     from app.api import routes
 
-    monkeypatch.setattr(routes, "pdf_text", lambda data: "Austin, TX\nEXPERIENCE\nEngineer 2020 - 2023\nPython, Python, Python, React")
-    draft = client.post("/api/profile/resume", content=b"%PDF fake", headers={"Content-Type": "application/pdf"})
-    assert draft.status_code == 200
-    assert draft.json()["skills"]["python"] == 3 and draft.json()["years_experience"] == 4
-    assert client.get("/api/profile").json()["source"] != "board"  # a draft isn't saved
+    text = "Austin, TX\nEXPERIENCE\nEngineer 2020 - 2023\nPython, Python, Python, React"
+    monkeypatch.setattr(routes, "read_pdf", lambda data: (text, 2))
+    pdf = {"content": b"%PDF fake", "headers": {"Content-Type": "application/pdf"}}
+    first = client.post("/api/profile/resume", params={"filename": "C:\\docs\\Resume_v1.pdf"}, **pdf)
+    assert first.status_code == 200
+    body = first.json()
+    assert body["profile"]["skills"]["python"] == 3 and body["profile"]["years_experience"] == 4
+    assert body["resume"]["filename"] == "Resume_v1.pdf" and body["resume"]["pages"] == 2  # name only, no folders
+    assert body["profile"]["resume_id"] == body["resume"]["id"] and body["same_file_as"] is None
+    state = client.get("/api/profile").json()
+    assert state["source"] != "board" and [r["filename"] for r in state["resumes"]] == ["Resume_v1.pdf"]  # a draft isn't saved
+    again = client.post("/api/profile/resume", params={"filename": "Resume_v2.pdf"}, **pdf).json()
+    assert again["same_file_as"]["id"] == body["resume"]["id"]  # the same bytes as the first upload
+    saved = client.put("/api/profile", json=again["profile"])
+    assert saved.status_code == 200
+    state = client.get("/api/profile").json()
+    assert state["resume"]["filename"] == "Resume_v2.pdf" and len(state["resumes"]) == 2
     monkeypatch.undo()
     bad = client.post("/api/profile/resume", content=b"not a pdf")
     assert bad.status_code == 422 and "PDF" in bad.json()["detail"]

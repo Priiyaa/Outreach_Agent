@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timezone
 from typing import Dict, List
 
@@ -12,7 +13,7 @@ from ..db.repository import DB, SPONSORSHIP_VALUES
 from ..services.classify import EXPERIENCE_VALUES
 from ..services.fetch_runner import fetch_runner
 from ..services.match import SKILL_NAMES, load_active_profile, profile_from_dict, profile_to_dict, score_all
-from ..services.resume import MAX_RESUME_BYTES, ResumeError, draft_profile, pdf_text
+from ..services.resume import MAX_RESUME_BYTES, ResumeError, draft_profile, read_pdf
 from ..services.views import (
     STATUS_LABELS,
     apply_job_edits,
@@ -96,10 +97,13 @@ def bulk_sponsorship(body: schemas.BulkSponsorship, filters: JobFilters = Depend
 def _profile_state(db: DB) -> schemas.ProfileState:
     saved = db.saved_profile()
     profile = profile_from_dict(saved) if saved else load_active_profile(db, cli.ROOT)
+    uploads = db.resume_uploads(profile.id if profile else "me")
+    in_use = next((u for u in uploads if profile and u["id"] == profile.resume_id), None)
     return schemas.ProfileState(
         profile=schemas.Profile(**profile_to_dict(profile)) if profile else None,
         source="board" if saved else "file" if profile else "none",
         known_skills=SKILL_NAMES, role_families=schemas.ROLE_FAMILIES,
+        resume=in_use, resumes=uploads,
     )
 
 
@@ -108,17 +112,31 @@ def get_profile(db: DB = Depends(get_db)):
     return _profile_state(db)
 
 
-@router.post("/profile/resume", response_model=schemas.Profile, dependencies=[Depends(require_write_access)])
-async def read_resume(request: Request, db: DB = Depends(get_db)):
-    """Body: the resume PDF (raw bytes). Returns a draft profile to review; nothing is saved and the file is dropped."""
+def _clean_filename(name: str) -> str:
+    name = (name or "").replace("\\", "/").rsplit("/", 1)[-1]
+    return "".join(ch for ch in name if ch.isprintable()).strip()[:200] or "resume.pdf"
+
+
+@router.post("/profile/resume", response_model=schemas.ResumeDraft, dependencies=[Depends(require_write_access)])
+async def read_resume(request: Request, filename: str = Query("", max_length=500), db: DB = Depends(get_db)):
+    """Body: the resume PDF (raw bytes); `filename`: its name. Returns a draft profile to review. The upload is
+    recorded (name, size, pages, a fingerprint and what was read from it) but the file itself is dropped."""
     data = await request.body()
     if len(data) > MAX_RESUME_BYTES:
         raise HTTPException(status_code=413, detail="The file is larger than 5 MB.")
     try:
-        text = pdf_text(data)
+        text, pages = read_pdf(data)
     except ResumeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return schemas.Profile(**draft_profile(text, load_active_profile(db, cli.ROOT)))
+    current = load_active_profile(db, cli.ROOT)
+    draft = draft_profile(text, current)
+    owner = current.id if current else "me"
+    digest = hashlib.sha256(data).hexdigest()
+    earlier = next((u for u in db.resume_uploads(owner, limit=200) if u["sha256"] == digest), None)
+    upload = db.add_resume_upload(owner, _clean_filename(filename), len(data), pages, digest, len(draft["skills"]),
+                                  int(draft["years_experience"]), datetime.now(timezone.utc).isoformat())
+    draft["resume_id"] = upload["id"]
+    return schemas.ResumeDraft(profile=schemas.Profile(**draft), resume=upload, same_file_as=earlier)
 
 
 @router.put("/profile", response_model=schemas.ProfileSaved, dependencies=[Depends(require_write_access)])

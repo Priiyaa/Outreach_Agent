@@ -119,6 +119,7 @@ class Profile:
     skills: dict[str, float] = field(default_factory=dict)
     weights: dict[str, float] = field(default_factory=dict)  # overrides of WEIGHTS, e.g. tuned on your labels
     languages: list[str] = field(default_factory=list)  # spoken languages besides English, e.g. ["hindi"]
+    resume_id: Optional[int] = None  # the uploaded resume this profile was built from (resume_uploads.id)
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.skills) - set(_SKILL_RE))

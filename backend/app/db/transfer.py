@@ -50,6 +50,7 @@ def _reset_sequences(engine: Engine) -> None:
     if engine.dialect.name != "postgresql":
         return
     with engine.begin() as conn:
-        conn.execute(text(
-            "SELECT setval(pg_get_serial_sequence('fetch_log', 'id'), COALESCE((SELECT MAX(id) FROM fetch_log), 0) + 1, false)"
-        ))
+        for table in ("fetch_log", "resume_uploads"):  # the tables with auto-numbered ids
+            conn.execute(text(
+                f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), COALESCE((SELECT MAX(id) FROM {table}), 0) + 1, false)"
+            ))

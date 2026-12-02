@@ -12,6 +12,9 @@ export type Profile = Schemas["Profile"];
 export type ProfileState = Schemas["ProfileState"];
 export type ProfileSaved = Schemas["ProfileSaved"];
 export type WatchedCompany = Schemas["WatchedCompany"];
+export type FreshJob = Schemas["FreshJob"];
+export type ResumeUpload = Schemas["ResumeUpload"];
+export type ResumeDraft = Schemas["ResumeDraft"];
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -57,8 +60,12 @@ export const api = {
     request<{ good: number; bad: number }>(`/api/jobs/${encodeURIComponent(id)}/label`, send("PUT", { label })),
   unwatch: (companyKey: string) =>
     request<{ saved: number }>(`/api/watched/${encodeURIComponent(companyKey)}`, { method: "DELETE" }),
-  /** Sends the PDF's bytes; the server returns a draft profile and keeps nothing. */
+  /** Sends the PDF's bytes and name; the server returns a draft profile and records the upload, not the file. */
   readResume: (file: File) =>
-    request<Profile>("/api/profile/resume", { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
+    request<ResumeDraft>(`/api/profile/resume?filename=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/pdf" },
+    }),
   saveProfile: (profile: Profile) => request<ProfileSaved>("/api/profile", send("PUT", profile)),
 };

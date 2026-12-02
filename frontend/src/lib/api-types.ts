@@ -171,7 +171,8 @@ export interface paths {
         put?: never;
         /**
          * Read Resume
-         * @description Body: the resume PDF (raw bytes). Returns a draft profile to review; nothing is saved and the file is dropped.
+         * @description Body: the resume PDF (raw bytes); `filename`: its name. Returns a draft profile to review. The upload is
+         *     recorded (name, size, pages, a fingerprint and what was read from it) but the file itself is dropped.
          */
         post: operations["read_resume_api_profile_resume_post"];
         delete?: never;
@@ -262,6 +263,29 @@ export interface components {
              * @default false
              */
             results_ready: boolean;
+        };
+        /**
+         * FreshJob
+         * @description A new posting at a company you applied to that fits your profile and you haven't acted on yet.
+         */
+        FreshJob: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /** Location */
+            location: string;
+            /**
+             * Also In
+             * @default
+             */
+            also_in: string;
+            /** Posted */
+            posted: string;
+            /** Score */
+            score: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -419,6 +443,8 @@ export interface components {
             };
             /** Languages */
             languages?: string[];
+            /** Resume Id */
+            resume_id?: number | null;
         };
         /** ProfileSaved */
         ProfileSaved: {
@@ -438,6 +464,40 @@ export interface components {
             known_skills: string[];
             /** Role Families */
             role_families: string[];
+            resume?: components["schemas"]["ResumeUpload"] | null;
+            /**
+             * Resumes
+             * @default []
+             */
+            resumes: components["schemas"]["ResumeUpload"][];
+        };
+        /** ResumeDraft */
+        ResumeDraft: {
+            profile: components["schemas"]["Profile"];
+            resume: components["schemas"]["ResumeUpload"];
+            same_file_as?: components["schemas"]["ResumeUpload"] | null;
+        };
+        /**
+         * ResumeUpload
+         * @description A resume uploaded on the Profile page. Only these details are kept, never the file.
+         */
+        ResumeUpload: {
+            /** Id */
+            id: number;
+            /** Filename */
+            filename: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Pages */
+            pages: number;
+            /** Sha256 */
+            sha256: string;
+            /** Skills */
+            skills: number;
+            /** Years Experience */
+            years_experience: number;
+            /** Uploaded At */
+            uploaded_at: string;
         };
         /** Saved */
         Saved: {
@@ -471,6 +531,11 @@ export interface components {
             open_matches: number;
             /** Fresh Matches */
             fresh_matches: number;
+            /**
+             * Fresh Jobs
+             * @default []
+             */
+            fresh_jobs: components["schemas"]["FreshJob"][];
         };
     };
     responses: never;
@@ -823,7 +888,9 @@ export interface operations {
     };
     read_resume_api_profile_resume_post: {
         parameters: {
-            query?: never;
+            query?: {
+                filename?: string;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -838,7 +905,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Profile"];
+                    "application/json": components["schemas"]["ResumeDraft"];
                 };
             };
             /** @description Validation Error */

@@ -153,3 +153,21 @@ class MatchLabelRow(Base):
     job_id: Mapped[str] = mapped_column(Text, primary_key=True)
     label: Mapped[str] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(Text)
+
+
+class ResumeUploadRow(Base):
+    """A resume uploaded on the Profile page: what file it was and what was read from it. The file itself is never
+    stored; sha256 tells two uploads of the same file apart from a new version."""
+
+    __tablename__ = "resume_uploads"
+    __table_args__ = (Index("idx_resume_uploads_profile", "profile", "uploaded_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    profile: Mapped[str] = mapped_column(Text)
+    filename: Mapped[str] = mapped_column(Text, default="", server_default="")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    pages: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    sha256: Mapped[str] = mapped_column(Text, default="", server_default="")
+    skills: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    years_experience: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    uploaded_at: Mapped[str] = mapped_column(Text)

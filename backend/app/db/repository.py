@@ -272,6 +272,27 @@ class DB:
         self.execute("INSERT INTO profiles (id, data, updated_at) VALUES (:id, :data, :ts)",
                      {"id": profile_id, "data": json.dumps(data), "ts": ts})
 
+    def add_resume_upload(self, profile: str, filename: str, size_bytes: int, pages: int, sha256: str, skills: int,
+                          years_experience: int, ts: str) -> dict:
+        """Record an uploaded resume (not the file). Returns the stored row."""
+        with self.engine.begin() as conn:
+            row = conn.execute(text(
+                "INSERT INTO resume_uploads (profile, filename, size_bytes, pages, sha256, skills, years_experience, "
+                "uploaded_at) VALUES (:p, :f, :s, :pg, :h, :sk, :y, :ts) RETURNING id"),
+                {"p": profile, "f": filename, "s": size_bytes, "pg": pages, "h": sha256, "sk": skills,
+                 "y": years_experience, "ts": ts}).scalar_one()
+        return self.resume_upload(int(row))
+
+    def resume_upload(self, upload_id: int) -> dict | None:
+        rows = self.query("SELECT * FROM resume_uploads WHERE id = :i", i=upload_id)
+        return dict(rows[0]) if rows else None
+
+    def resume_uploads(self, profile: str, limit: int = 20) -> list[dict]:
+        """Uploaded resumes, newest first."""
+        return [dict(r) for r in self.query(
+            "SELECT * FROM resume_uploads WHERE profile = :p ORDER BY uploaded_at DESC, id DESC LIMIT :n",
+            p=profile, n=int(limit))]
+
     def update_job_fields(self, job_id: str, status: str | None = None, sponsorship: str | None = None,
                           sponsorship_note: str | None = None) -> None:
         """Set values by hand. Setting sponsorship locks it: later fetches never overwrite it."""
