@@ -17,7 +17,7 @@ from typing import Optional
 
 import yaml
 
-from .classify import _LEVEL_SENIOR, EXP_EXPERIENCED, EXP_NEW, SPONSOR_NO, SPONSOR_YES, years_required
+from .classify import EXP_EXPERIENCED, EXP_NEW, SPONSOR_NO, SPONSOR_YES, is_senior_level, years_required
 
 WEIGHTS = {"role": 30, "skills": 35, "seniority": 15, "sponsorship": 8, "freshness": 7, "location": 5}
 PHD_PENALTY = 15
@@ -237,8 +237,8 @@ def score_parts(profile: Profile, row, now: Optional[datetime] = None,
     # ---- eligibility
     if row["experience"] == EXP_EXPERIENCED and (row["exp_reason"] or "").startswith("title"):
         return None  # senior / staff / lead title
-    if _NOT_IC_TITLE.search(title) or _LEVEL_SENIOR.search(title):
-        return None  # manager / devrel, or level 3+ ("Engineer III", "Engineer 5")
+    if _NOT_IC_TITLE.search(title) or is_senior_level(title, row.get("company_key")):
+        return None  # manager / devrel, or a senior level number ("Engineer 5"; level 3+ unless levels.yaml says otherwise)
     if required_language(title, description, profile.languages):
         return None  # asks for a spoken language you don't list
     years = years_required(description)

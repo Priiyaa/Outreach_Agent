@@ -25,6 +25,7 @@ class Job(BaseModel):
     watched: bool = False  # a company you applied to (its board keeps being checked)
     yc_batch: str = ""  # e.g. "W24" for a Y Combinator company
     match_label: Optional[str] = None  # your verdict on the match: "good", "bad" or none
+    also_in: str = ""  # the same role's other cities, "; "-separated (their own rows are folded into this one)
 
 
 class JobStats(BaseModel):

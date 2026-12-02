@@ -42,7 +42,8 @@ _SELECT = (
     "THEN 1 ELSE 0 END AS watched, "
     "COALESCE((SELECT t.detail FROM company_tags t WHERE t.company_key = jobs.company_key AND t.tag = 'yc'), '') "
     "AS yc_batch, "
-    "(SELECT l.label FROM match_labels l WHERE l.job_id = jobs.id AND l.profile = :profile) AS match_label "
+    "(SELECT l.label FROM match_labels l WHERE l.job_id = jobs.id AND l.profile = :profile) AS match_label, "
+    "jobs.also_in "
     f"{_FROM}"
 )
 
@@ -89,7 +90,9 @@ def _build_where(
         params[f"term{i}"] = f"%{term.lower()}%"
     locs = [t.strip().lower() for t in location.split(",") if t.strip()]
     if locs:
-        where.append("(" + " OR ".join(f"LOWER(jobs.location) LIKE :loc{i}" for i, _ in enumerate(locs)) + ")")
+        # a role also posted in other cities matches any of them
+        where.append("(" + " OR ".join(f"(LOWER(jobs.location) LIKE :loc{i} OR LOWER(jobs.also_in) LIKE :loc{i})"
+                                       for i, _ in enumerate(locs)) + ")")
         params.update({f"loc{i}": f"%{t}%" for i, t in enumerate(locs)})
     if matches_only or min_score:
         where.append("m.score IS NOT NULL")  # scored = a job this profile can realistically get

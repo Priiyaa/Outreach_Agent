@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
+import yaml
+
+from .duplicates import group_duplicates
 from .roles import classify_cs_role
 
 EXP_NEW, EXP_EXPERIENCED, EXP_UNCLEAR = "New grad", "Experienced", "Unclear"
@@ -24,13 +28,51 @@ _SENIOR_TITLE = re.compile(
     r"|lead(?!\s+gen)|director|head\s+of|vp|vice\s+president|architect|distinguished)\b",
     re.I,
 )
-# "Software Engineer III", "Full-stack Engineer 5", "SWE IV (Platform)", "Engineer, Level 3": level 3 and up is past
-# early career. "Engineer II" / "Engineer 2" are not matched.
-_LEVEL_SENIOR = re.compile(
-    r"\s(?:III|IV|V|VI)\s*$"
-    r"|\b(?:engineer|developer|scientist|programmer|analyst|sde|swe|mts)\s*,?\s*(?:level\s*)?(?:III|IV|VI?|[3-9])\b(?![.\-/]?\d)",
+# Level numbers in titles: "Software Engineer III", "Full-stack Engineer 5", "SWE IV (Platform)", "Engineer, Level 3",
+# or a Roman numeral ending any title ("Systems Administrator III"). Which level is senior depends on the company
+# (config/levels.yaml): level 3 and up by default, so "Engineer II" / "Engineer 2" stay early career.
+_LEVEL_NUMBER = re.compile(
+    r"\s(III|IV|VI|V|II|I)\s*$"
+    r"|\b(?:engineer|developer|scientist|programmer|analyst|sde|swe|mts)\s*,?\s*(?:level\s*)?(VI|IV|V|III|II|I|[1-9])\b"
+    r"(?![.\-/]?\d)",
     re.I)
-_LEVEL_JUNIOR = re.compile(r"\s(?:I|II)\s*$")  # "Software Engineer II" is still within 0-3 years
+_ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6}
+DEFAULT_SENIOR_FROM = 3
+LEVELS_FILE = Path(__file__).resolve().parents[2] / "config" / "levels.yaml"
+
+
+def title_level(title: str) -> int | None:
+    """The level number a title states (Roman or Arabic), or None."""
+    m = _LEVEL_NUMBER.search(title or "")
+    if not m:
+        return None
+    value = (m.group(1) or m.group(2)).upper()
+    return _ROMAN.get(value) or int(value)
+
+
+@lru_cache(maxsize=1)
+def _levels() -> tuple[int, dict]:
+    try:
+        data = yaml.safe_load(LEVELS_FILE.read_text(encoding="utf-8")) or {}
+    except FileNotFoundError:
+        data = {}
+    companies = {str(k).strip().lower(): int(v) for k, v in (data.get("companies") or {}).items()}
+    return int(data.get("default_senior_from", DEFAULT_SENIOR_FROM)), companies
+
+
+def senior_from(company_key: str | None) -> int:
+    """The first level that counts as senior at this company."""
+    default, companies = _levels()
+    return companies.get((company_key or "").strip().lower(), default)
+
+
+def is_senior_level(title: str, company_key: str | None = None) -> bool:
+    """True when the title's level number is senior at this company ("Engineer 5" anywhere; "Software Engineer 3"
+    everywhere except where levels.yaml says otherwise, such as MongoDB)."""
+    level = title_level(title)
+    return level is not None and level >= senior_from(company_key)
+
+
 _NEW_TITLE = re.compile(
     r"\b(new\s*grad(?:uate)?s?|entry[\s-]*level|junior|jr|graduate|early\s+career|associate"
     r"|apprentice|trainee|rotational|(?:university|campus)\s+(?:grad|hire))\b",
@@ -60,17 +102,18 @@ def years_required(description: str) -> int | None:
     return min(pool) if pool else None
 
 
-def classify_experience(title: str, description: str, source: str) -> tuple[str, str]:
+def classify_experience(title: str, description: str, source: str, company_key: str | None = None) -> tuple[str, str]:
     """New grad = 0-3 years, Experienced = 3+ years. Returns (label, short reason)."""
     title = title or ""
     if match := _SENIOR_TITLE.search(title):
         return EXP_EXPERIENCED, f"title: {match.group(0)}"
-    if _LEVEL_SENIOR.search(title):
-        return EXP_EXPERIENCED, "title level III or higher"
+    level = title_level(title)
+    if level is not None and level >= senior_from(company_key):
+        return EXP_EXPERIENCED, f"title level {level}, senior at this company"
     if match := _NEW_TITLE.search(title):
         return EXP_NEW, f"title: {match.group(0)}"
-    if _LEVEL_JUNIOR.search(title):
-        return EXP_NEW, "title level I or II"
+    if level is not None and level <= 2:
+        return EXP_NEW, f"title level {level}"
     if source in LIST_SOURCES:
         return EXP_NEW, "from a new-grad job list"
     years = years_required(description)
@@ -219,7 +262,8 @@ def classify_all(db, cfg: dict, root: str | Path, force: bool = False) -> dict:
     """Fill the derived columns for jobs not classified yet (all of them with force=True)."""
     updates = []
     for row in db.rows_to_classify(force):
-        experience, reason = classify_experience(row["title"], row["description"], row["source"])
+        key = company_key(row["company"])
+        experience, reason = classify_experience(row["title"], row["description"], row["source"], key)
         is_cs, cs_evidence = classify_cs_role(row["title"], row["department"], row["description"])
         updates.append(
             {
@@ -228,11 +272,12 @@ def classify_all(db, cfg: dict, root: str | Path, force: bool = False) -> dict:
                 "exp_reason": reason,
                 "is_us": int(is_us_location(row["location"])),
                 "is_internship": int(is_internship(row["title"])),
-                "company_key": company_key(row["company"]),
+                "company_key": key,
                 "is_cs_role": int(is_cs),
                 "cs_evidence": cs_evidence,
                 "sponsorship": detect_sponsorship(row["description"], row["notes"]) or SPONSOR_UNKNOWN,
             }
         )
     db.save_classification(updates, datetime.now(timezone.utc).isoformat())
-    return {"jobs": len(updates)}
+    groups = group_duplicates(db)  # after company keys are set: they are part of each fingerprint
+    return {"jobs": len(updates), "duplicate_roles": groups["roles"], "duplicates_hidden": groups["hidden"]}

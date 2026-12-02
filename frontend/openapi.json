@@ -1296,6 +1296,11 @@
               }
             ],
             "title": "Match Label"
+          },
+          "also_in": {
+            "type": "string",
+            "title": "Also In",
+            "default": ""
           }
         },
         "type": "object",

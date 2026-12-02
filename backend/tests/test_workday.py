@@ -107,7 +107,7 @@ def test_helpers():
     assert posted_date("Posted Today", today) == "2026-11-16"
     assert posted_date("Posted Yesterday", today) == "2026-11-15"
     assert posted_date("Posted 3 Days Ago", today) == "2026-11-13"
-    assert posted_date("Posted 30+ Days Ago", today) is None
+    assert posted_date("Posted 30+ Days Ago", today) == "2026-10-17"  # at least 30 days old, not undated
     assert find_us_facet(FACETS) == ("locationHierarchy1", US_ID)
     assert find_us_facet([{"facetParameter": "x", "values": [{"descriptor": "Canada", "id": "c"}]}]) is None
     assert page_base("wd5.myworkdaysite.com/microchiphr/External") == "https://wd5.myworkdaysite.com/recruiting/microchiphr/External"
@@ -125,3 +125,13 @@ def test_workday_links_are_recognized():
     assert ats_ref_for_url(site) == "workday:wd12.myworkdaysite.com/caris/cls:jr105464"
     assert parse_ats_url("https://acme.wd1.myworkdayjobs.com/Careers")[2] is None
     assert parse_ats_url("https://acme.wd1.myworkdayjobs.com/") is None
+
+
+def test_postings_too_old_to_keep_get_no_description_request(monkeypatch):
+    monkeypatch.setattr("app.sources.workday.PAGE", 2)
+    session = FakeWorkday()
+    jobs = {j.ext_id: j for j in Workday(session).fetch({"name": "Acme", "slug": SLUG, "fresh_days": 7})}
+    # JR3 says "Posted 30+ Days Ago": past the 7-day window, so only JR1 (posted today) is read in full
+    assert [u.rsplit("_", 1)[-1] for u in session.gets] == ["JR1"]
+    assert sorted(jobs) == ["JR1", "JR2", "JR3"]  # still listed, so the board knows it is open
+    assert jobs["JR3"].description == "" and jobs["JR3"].posted_at < date.today().isoformat()

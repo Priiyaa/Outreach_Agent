@@ -23,6 +23,10 @@ ON CONFLICT(id) DO UPDATE SET
         WHEN jobs.title != excluded.title OR jobs.location != excluded.location
           OR (excluded.description != '' AND jobs.description != excluded.description) OR jobs.notes != excluded.notes
         THEN NULL ELSE jobs.classified_at END,
+    role_key = CASE
+        WHEN jobs.title != excluded.title OR jobs.location != excluded.location
+          OR (excluded.description != '' AND jobs.description != excluded.description)
+        THEN NULL ELSE jobs.role_key END,
     company     = excluded.company,
     title       = excluded.title,
     url         = excluded.url,
@@ -41,9 +45,12 @@ _DIRECT = ", ".join(f"'{s}'" for s in DIRECT_SOURCES)
 
 # A curated-list row (simplify/jobright) is hidden when the same ATS posting is already in the table
 # from the company's own board, which has the full description. Rows are kept, just not shown.
+# A row folded under another posting of the same role in a different city (dup_of, see services/duplicates.py) is
+# hidden the same way.
 HIDDEN_DUPLICATE = (
-    f"(source NOT IN ({_DIRECT}) AND ats_ref IS NOT NULL AND EXISTS ("
+    f"((source NOT IN ({_DIRECT}) AND ats_ref IS NOT NULL AND EXISTS ("
     f"SELECT 1 FROM jobs d WHERE d.ats_ref = jobs.ats_ref AND d.source IN ({_DIRECT}) AND d.closed_at IS NULL))"
+    " OR dup_of IS NOT NULL)"
 )
 
 EXPORT_COLUMNS = [

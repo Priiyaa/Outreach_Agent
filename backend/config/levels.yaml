@@ -1,0 +1,6 @@
+# Level numbers in job titles ("Software Engineer 3", "Engineer III") mean different things at different companies.
+# By default level 3 and up counts as past early career and is hidden. List a company here when its ladder differs:
+# the value is the first level that is senior there. The key is the company as it appears on the board, lowercased.
+default_senior_from: 3
+companies:
+  mongodb: 4        # Software Engineer 1-3 are below Senior; SE3 is mid-level, often 2+ years

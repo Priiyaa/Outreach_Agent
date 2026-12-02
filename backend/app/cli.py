@@ -66,7 +66,9 @@ def select_targets(only_source: str | None, only_company: str | None) -> list[tu
 
 
 def fetch_all(cfg: dict, targets: list[tuple[str, dict]]):
-    """Fetch every target in parallel. Yields (source, entry, jobs, error); exactly one of jobs/error is set."""
+    """Fetch every target in parallel. Yields (source, entry, jobs, error); exactly one of jobs/error is set.
+    One shared queue on purpose: separate, larger pools per source were measured to get Workday sites throttling
+    and lose about a quarter of the listings."""
     http = cfg["http"]
     with requests.Session() as session:
         session.headers["User-Agent"] = http["user_agent"]
@@ -86,15 +88,16 @@ def fetch_all(cfg: dict, targets: list[tuple[str, dict]]):
                 yield fut.result()
 
 
-def with_saved_descriptions(db, targets: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
-    """Tell each Workday board which postings already have a description saved (and their full location), so
-    only new postings cost the extra request for one."""
+def with_saved_descriptions(db, targets: list[tuple[str, dict]], fresh_days: int | None = None) -> list[tuple[str, dict]]:
+    """Tell each Workday board which postings already have a description saved (and their full location), and how
+    recent a posting must be to be stored, so only new, recent postings cost the extra request for a description."""
     if not any(source == "workday" for source, _ in targets):
         return targets
     known: dict[str, dict[str, str]] = {}
     for r in db.query("SELECT board, ext_id, location FROM jobs WHERE source = 'workday' AND description != ''"):
         known.setdefault(r["board"], {})[r["ext_id"]] = r["location"]
-    return [(source, {**entry, "known": known.get(entry["slug"], {})} if source == "workday" else entry)
+    return [(source, {**entry, "known": known.get(entry["slug"], {}), "fresh_days": fresh_days}
+             if source == "workday" else entry)
             for source, entry in targets]
 
 
@@ -116,7 +119,7 @@ def cmd_fetch(args, cfg: dict, on_stage=_no_stage) -> None:
                     if (s, e["slug"].lower()) not in have and (not args.source or s == args.source)]
     if not args.source and not args.company:
         sync_tags(db, targets)  # YC batch labels follow config/companies.yc.yaml
-    targets = with_saved_descriptions(db, targets)
+    targets = with_saved_descriptions(db, targets, retention_days(cfg))
     run_ts = datetime.now(timezone.utc).isoformat()
     fetched = new_total = closed_total = ok_boards = done = 0
     failures = []
@@ -152,7 +155,9 @@ def print_classification(db, cfg: dict, force: bool, on_stage=_no_stage) -> None
     started = time.monotonic()
     on_stage("Classifying new jobs")
     result = classify_all(db, cfg, ROOT, force=force)
-    print(f"Classified {result['jobs']} jobs ({time.monotonic() - started:.0f} s).")
+    print(f"Classified {result['jobs']} jobs ({time.monotonic() - started:.0f} s). "
+          f"{result['duplicate_roles']} roles posted in several cities: {result['duplicates_hidden']} extra postings "
+          "folded into one row each.")
 
     # Rank now, so the board can show the new jobs while the slower LLM check runs.
     on_stage("Ranking jobs for your profile")

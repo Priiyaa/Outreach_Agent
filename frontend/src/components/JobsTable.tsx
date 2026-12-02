@@ -113,7 +113,14 @@ export default function JobsTable({ rows, meta, edits, onSave, onDraft, onLabel 
                   </a>
                   {job.match_reasons && <p className="mt-0.5 text-xs text-zinc-500">{job.match_reasons}</p>}
                 </td>
-                <td className={cell}>{job.location || "-"}</td>
+                <td className={cell}>
+                  {job.location || "-"}
+                  {job.also_in && (
+                    <span className="mt-0.5 block text-xs text-zinc-500" title={`Same role, also posted in: ${job.also_in}`}>
+                      +{job.also_in.split("; ").length} more {job.also_in.split("; ").length === 1 ? "location" : "locations"}
+                    </span>
+                  )}
+                </td>
                 <td className={cell} title={job.cs_role_evidence}>
                   {job.role_family || <span className="text-zinc-400">rules</span>}
                 </td>

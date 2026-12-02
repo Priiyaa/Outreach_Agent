@@ -5,8 +5,10 @@ calls. It is not a documented public API, so a change on Workday's side shows up
 log, like any other broken board.
 
 The listing gives title, location, path and "Posted N Days Ago" (20 per request). The description needs one more
-request per posting, so it is fetched only for postings that could be US tech roles and that this database doesn't
-already hold a description for; an empty description keeps the saved one (see repository.UPSERT).
+request per posting, so it is fetched only for postings that could be US tech roles, are recent enough to be kept
+(entry["fresh_days"], the storage window), and that this database doesn't already hold a description for; an empty
+description keeps the saved one (see repository.UPSERT). Skipping old postings is most of a fetch's speed: most of a
+big employer's open postings are weeks old.
 
 Board slug: "<host>/<tenant>/<site>", e.g. "nvidia.wd5.myworkdayjobs.com/nvidia/NVIDIAExternalCareerSite".
 """
@@ -24,7 +26,8 @@ from .base import Source, html_to_text, to_date
 
 PAGE = 20  # Workday's maximum page size
 MAX_PAGES = 150  # 3,000 postings: a safety stop for a board that keeps paging
-DETAIL_WORKERS = 3  # description requests in parallel per board; boards already run 8 at a time
+DETAIL_WORKERS = 3  # description requests in parallel per board; several boards run at once
+OLDER_THAN = 30  # "Posted 30+ Days Ago": dated this many days back, as a lower bound
 US = "United States of America"
 US_NAMES = {US, "United States", "USA", "US"}  # how boards name the country in their location filter
 
@@ -57,13 +60,16 @@ _POSTED = re.compile(r"posted\s+(today|yesterday|(\d+)\+?\s+days?\s+ago)", re.I)
 
 
 def posted_date(text: str, today: Optional[date] = None) -> Optional[str]:
-    """'Posted Today' / 'Posted Yesterday' / 'Posted 3 Days Ago' -> YYYY-MM-DD. '30+ Days Ago' is too vague: None."""
+    """'Posted Today' / 'Posted Yesterday' / 'Posted 3 Days Ago' -> YYYY-MM-DD. '30+ Days Ago' is dated 30 days back:
+    it is at least that old, and leaving it undated would make it look new (undated jobs count from first seen)."""
     m = _POSTED.search(text or "")
-    if not m or "+" in (text or ""):
+    if not m:
         return None
     today = today or date.today()
     word = m.group(1).lower()
     days = 0 if word == "today" else 1 if word == "yesterday" else int(m.group(2))
+    if "+" in m.group(0):
+        days = max(days, OLDER_THAN)
     return (today - timedelta(days=days)).isoformat()
 
 
@@ -116,6 +122,8 @@ class Workday(Source):
         known = entry.get("known") or {}  # ext_id -> saved location, for postings whose description is saved
         postings, us_only = self._list(slug)
         today = date.today()
+        fresh_days = entry.get("fresh_days")  # postings older than this won't be stored: no description needed
+        cutoff = (today - timedelta(days=int(fresh_days))).isoformat() if fresh_days else None
 
         jobs: dict[str, Job] = {}
         wanted = []
@@ -135,7 +143,8 @@ class Workday(Source):
                 url=page_base(slug) + path, location=location, remote="remote" in location.lower(),
                 posted_at=posted_date(p.get("postedOn") or "", today),
             )
-            if ext_id not in known and worth_a_description(title, location):
+            too_old = cutoff is not None and jobs[ext_id].posted_at is not None and jobs[ext_id].posted_at < cutoff
+            if ext_id not in known and not too_old and worth_a_description(title, location):
                 wanted.append((ext_id, path))
 
         def detail(item):

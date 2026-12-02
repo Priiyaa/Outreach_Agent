@@ -315,6 +315,11 @@ export interface components {
             yc_batch: string;
             /** Match Label */
             match_label?: string | null;
+            /**
+             * Also In
+             * @default
+             */
+            also_in: string;
         };
         /** JobEdit */
         JobEdit: {

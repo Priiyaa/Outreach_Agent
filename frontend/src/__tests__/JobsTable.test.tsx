@@ -15,7 +15,7 @@ const job: Job = {
   id: "j1", company: "Acme", title: "Software Engineer, New Grad", location: "Chicago, IL",
   cs_role_evidence: "title: Software", role_family: "", experience: "New grad",
   sponsorship: "Unknown", sponsorship_note: "", status: "new", url: "https://example.com/1",
-  first_seen: "2026-10-15T18:34:49+00:00", match_score: null, match_reasons: "", watched: false, yc_batch: "", match_label: null,
+  first_seen: "2026-10-15T18:34:49+00:00", match_score: null, match_reasons: "", watched: false, yc_batch: "", match_label: null, also_in: "",
 };
 
 describe("JobsTable", () => {
@@ -26,6 +26,11 @@ describe("JobsTable", () => {
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
     expect(screen.getByText("Acme")).toBeInTheDocument();
     expect(screen.getByText("2026-10-15")).toHaveAttribute("title", "Tracker first saw it on 2026-10-15");
+  });
+
+  it("shows a role posted in other cities as one row with a count", () => {
+    render(<JobsTable rows={[{ ...job, also_in: "Austin, TX; Seattle, WA" }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />);
+    expect(screen.getByText("+2 more locations")).toHaveAttribute("title", "Same role, also posted in: Austin, TX; Seattle, WA");
   });
 
   it("reports an edit with just the changed field", async () => {

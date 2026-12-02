@@ -16,6 +16,8 @@ class JobRow(Base):
         Index("idx_jobs_first_seen", "first_seen"),
         Index("idx_jobs_ats_ref", "ats_ref"),
         Index("idx_jobs_company_key", "company_key"),
+        Index("idx_jobs_role_key", "role_key"),
+        Index("idx_jobs_dup_of", "dup_of"),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -49,6 +51,11 @@ class JobRow(Base):
     last_seen: Mapped[str] = mapped_column(Text)
     closed_at: Mapped[Optional[str]] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="new", server_default="new")
+    # The same role posted once per city (services/duplicates.py): a fingerprint, the row it is folded under
+    # (NULL = shown), and on a shown row the other cities it is posted in.
+    role_key: Mapped[Optional[str]] = mapped_column(Text)
+    dup_of: Mapped[Optional[str]] = mapped_column(Text)
+    also_in: Mapped[str] = mapped_column(Text, default="", server_default="")
 
 
 class FetchLogRow(Base):

@@ -125,3 +125,22 @@ def test_level_numbers_and_spoken_languages_make_a_job_ineligible():
     assert required_language("Engineer", "Must be bilingual in Hindi and English", ["Hindi"]) is None  # you speak it
     assert required_language("Engineer", "We serve customers in Germany and Japan.", []) is None
     assert score_job(me, {**base, "title": "Software Engineer (Japanese bilingual)"}) is None
+
+
+def test_level_numbers_follow_each_companys_ladder():
+    from app.services.classify import classify_experience, is_senior_level, title_level
+    assert [title_level(t) for t in ("Software Engineer III", "Full-stack Engineer 5", "Engineer, Level 3",
+                                     "Systems Administrator IV", "Software Engineer 2", "Software Engineer",
+                                     "Engineer 3D Graphics", "Python 3 Developer")] == [3, 5, 3, 4, 2, None, None, None]
+    # default ladder: 3 and up is senior
+    assert is_senior_level("Software Engineer 3", "walmart") and not is_senior_level("Software Engineer 2", "walmart")
+    # MongoDB's Software Engineer 3 is mid-level (config/levels.yaml), its 4 would be senior
+    assert not is_senior_level("Software Engineer 3", "mongodb") and is_senior_level("Software Engineer 4", "mongodb")
+    assert classify_experience("Software Engineer 3", "", "greenhouse", "mongodb")[0] != "Experienced"
+    assert classify_experience("Software Engineer 3", "", "greenhouse", "capital one") == ("Experienced", "title level 3, senior at this company")
+    assert classify_experience("Engineer 2 - Platform", "", "greenhouse")[0] == "New grad"
+    me = Profile(skills={"python": 3}, role_weights={"software": 1.0})
+    row = {"title": "Software Engineer 3", "description": "Python services.", "experience": "Unclear", "exp_reason": "",
+           "sponsorship": "Unknown", "location": "New York, NY", "first_seen": "2026-11-17"}
+    assert score_job(me, {**row, "company_key": "mongodb"}) is not None
+    assert score_job(me, {**row, "company_key": "capital one"}) is None
