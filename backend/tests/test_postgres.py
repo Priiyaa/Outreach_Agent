@@ -63,7 +63,7 @@ def test_filters_edits_stats_and_export_work_on_postgres(db):
     assert [r["title"] for r in rows] == ["Software Engineer, New Grad"]
     assert len(query_jobs(db, cs_related_only=False)) == 3
     assert apply_job_edits(db, {rows[0]["id"]: {"status": "applied", "sponsorship": "Yes"}}) == 1
-    (edited,) = query_jobs(db, status=["applied"])
+    (edited,) = query_jobs(db, status=["applied"], profile="me")  # your own tracking
     assert edited["sponsorship"] == "Yes"
     assert db.stats()["open"] == 3 and db.export_rows()
     assert jobs_to_csv(query_jobs(db, cs_related_only=False)).count("\n") == 4
@@ -94,3 +94,28 @@ def test_copy_from_sqlite_into_postgres_and_new_log_rows_still_insert(db, tmp_pa
     assert copy_database(f"sqlite:///{tmp_path / 'local.db'}", URL)["jobs"] == 2
     pg.log("2026-10-02T00:00:00+00:00", "greenhouse", "acme", True, 2, None)  # would collide if the id counter were not reset
     assert pg.scalar("SELECT COUNT(*) FROM fetch_log") == 2
+
+
+def test_each_persons_tracking_and_the_daily_email_on_postgres(db):
+    from datetime import datetime, timedelta, timezone
+
+    from app.services.digest import new_matches
+    from app.services.duplicates import group_duplicates
+    from app.services.storage import prune_database
+
+    db, tmp_path = db
+    seed(db, tmp_path)
+    job = query_jobs(db, cs_related_only=False)[0]["id"]
+    db.set_job_state("u_alex", job, status="saved")
+    db.set_job_state("u_alex", job, note="ask about sponsorship")  # an update keeps the status
+    db.set_job_state("me", job, status="applied")
+    mine = {r["id"]: r for r in query_jobs(db, cs_related_only=False, profile="u_alex")}[job]
+    assert (mine["status"], mine["sponsorship_note"]) == ("saved", "ask about sponsorship")
+    assert {r["id"]: r for r in query_jobs(db, cs_related_only=False, profile="me")}[job]["status"] == "applied"
+    group_duplicates(db)  # the per-person ranking subquery runs on Postgres
+    prune_database(db, 7)
+    assert db.query("SELECT 1 AS x FROM jobs WHERE id = :i", i=job)  # tracked by someone: kept
+    db.set_digest_subscription("u_alex", "alex@example.com", True, 0, datetime.now(timezone.utc).isoformat())
+    assert db.digest_subscriptions()[0]["email"] == "alex@example.com"
+    new_matches(db, "u_alex", datetime.now(timezone.utc) - timedelta(days=1), 0)
+    assert db.delete_person("u_alex")["user_job_state"] == 1
