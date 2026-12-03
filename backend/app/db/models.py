@@ -157,7 +157,8 @@ class MatchLabelRow(Base):
 
 class ResumeUploadRow(Base):
     """A resume uploaded on the Profile page: what file it was and what was read from it. The file itself is never
-    stored; sha256 tells two uploads of the same file apart from a new version."""
+    stored; sha256 tells two uploads of the same file apart from a new version. `text` is the extracted text, read
+    only on the server to write outreach drafts (services/outreach.py); no API response includes it."""
 
     __tablename__ = "resume_uploads"
     __table_args__ = (Index("idx_resume_uploads_profile", "profile", "uploaded_at"),)
@@ -171,3 +172,24 @@ class ResumeUploadRow(Base):
     skills: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     years_experience: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     uploaded_at: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text, default="", server_default="")  # for drafting only; never sent to a browser
+
+
+class OutreachDraftRow(Base):
+    """A LinkedIn note or email drafted for a job from the resume and the job description (services/outreach.py).
+    Nothing is sent from the app: you copy it or open it in Gmail and send it yourself."""
+
+    __tablename__ = "outreach_drafts"
+    __table_args__ = (Index("idx_outreach_drafts_job", "profile", "job_id", "kind", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    profile: Mapped[str] = mapped_column(Text)
+    job_id: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    recipient_name: Mapped[str] = mapped_column(Text, default="", server_default="")
+    recipient_role: Mapped[str] = mapped_column(Text, default="", server_default="")
+    context: Mapped[str] = mapped_column(Text, default="", server_default="")
+    subject: Mapped[str] = mapped_column(Text, default="", server_default="")
+    body: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[str] = mapped_column(Text)

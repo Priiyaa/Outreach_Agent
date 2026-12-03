@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { api } from "@/lib/api";
-import { scoreClass } from "@/lib/score";
+import CompanyJobs from "./CompanyJobs";
 
 const SOURCE_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday" };
 
@@ -12,6 +12,14 @@ export default function AppliedCompaniesView() {
   const queryClient = useQueryClient();
   const companies = useQuery({ queryKey: ["watched"], queryFn: api.watched });
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (key: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   const stop = useMutation({
     mutationFn: api.unwatch,
     onSuccess: () => {
@@ -26,11 +34,12 @@ export default function AppliedCompaniesView() {
   const fresh = rows.reduce((n, c) => n + c.fresh_matches, 0);
 
   return (
-    <div className="max-w-4xl space-y-4">
+    <div className="space-y-4">
       <p className="text-sm text-zinc-500">
-        Marking a job <strong>Applied</strong> adds its company here. Every fetch checks these companies&rsquo; careers pages for
-        new postings, and the Jobs page tags their roles &ldquo;Applied here&rdquo; (filter: &ldquo;Only companies I applied
-        to&rdquo;).
+        Marking a job <strong>Applied</strong> adds its company here, and every fetch checks its careers page for new postings.
+        Open
+        <strong> Roles this week</strong> to see a company&rsquo;s matching roles posted in the last 7 days, including ones you
+        already applied to or skipped, and track them or draft a LinkedIn note or email right there.
       </p>
       {rows.length > 0 && (
         <p className="text-sm font-medium">
@@ -58,7 +67,7 @@ export default function AppliedCompaniesView() {
           <table className="w-full text-left text-sm">
             <thead className="bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
               <tr>
-                {["Company", "Careers page checked", "Open matches", "New this week", "Since", ""].map((h) => (
+                {["Company", "Careers page checked", "Open matches", "Roles this week", "Since", ""].map((h) => (
                   <th key={h} className="whitespace-nowrap px-3 py-2 font-medium">
                     {h}
                   </th>
@@ -83,13 +92,29 @@ export default function AppliedCompaniesView() {
                       )}
                     </td>
                     <td className="px-3 py-2 tabular-nums">{c.open_matches}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {c.fresh_matches > 0 ? (
-                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                          {c.fresh_matches} new
-                        </span>
+                    <td className="px-3 py-2">
+                      {(c.recent_matches ?? 0) > 0 ? (
+                        <button
+                          onClick={() => toggle(c.company_key)}
+                          aria-expanded={open.has(c.company_key)}
+                          aria-controls={`roles-${c.company_key}`}
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-300 px-2 py-0.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+                        >
+                          <span
+                            aria-hidden
+                            className={`inline-block transition-transform ${open.has(c.company_key) ? "rotate-90" : ""}`}
+                          >
+                            ▸
+                          </span>
+                          {c.recent_matches} this week
+                          {c.fresh_matches > 0 && (
+                            <span className="rounded bg-emerald-100 px-1.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                              {c.fresh_matches} new
+                            </span>
+                          )}
+                        </button>
                       ) : (
-                        "0"
+                        <span className="text-zinc-500">None</span>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-zinc-500">{c.added_at.slice(0, 10)}</td>
@@ -103,36 +128,10 @@ export default function AppliedCompaniesView() {
                       </button>
                     </td>
                   </tr>
-                  {(c.fresh_jobs ?? []).length > 0 && (
-                    <tr className="bg-emerald-50/50 dark:bg-emerald-950/10">
-                      <td colSpan={6} className="px-3 pb-3 pt-1">
-                        <ul className="space-y-1.5" aria-label={`New postings at ${c.company}`}>
-                          {(c.fresh_jobs ?? []).map((j) => (
-                            <li key={j.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                              <span className={`rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums ${scoreClass(j.score)}`}>
-                                {j.score}
-                              </span>
-                              <a
-                                href={j.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-medium text-blue-700 hover:underline dark:text-blue-400"
-                              >
-                                {j.title}
-                              </a>
-                              <span className="text-xs text-zinc-500">
-                                {j.location || "Location not given"}
-                                {j.also_in && ` +${j.also_in.split("; ").length} more`} · posted {j.posted}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                        {c.fresh_matches > (c.fresh_jobs ?? []).length && (
-                          <p className="mt-1 text-xs text-zinc-500">
-                            Showing the best {(c.fresh_jobs ?? []).length} of {c.fresh_matches}. Filter the Jobs page by this
-                            company to see the rest.
-                          </p>
-                        )}
+                  {open.has(c.company_key) && (
+                    <tr id={`roles-${c.company_key}`}>
+                      <td colSpan={6} className="bg-zinc-50/60 px-3 pb-4 pt-2 dark:bg-zinc-900/30">
+                        <CompanyJobs companyKey={c.company_key} company={c.company} />
                       </td>
                     </tr>
                   )}

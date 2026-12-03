@@ -42,6 +42,7 @@ class JobFilters:
         min_score: int = Query(0, ge=0, le=100),
         watched: bool = False,
         yc: bool = False,
+        company: str = Query("", max_length=200),  # one company (its key), e.g. from the Applied companies page
         profile_id: str = Depends(active_profile_id),
     ) -> None:
         self.sort = sort
@@ -50,7 +51,7 @@ class JobFilters:
             cs_related_only=cs_only, us_only=us_only, include_internships=internships,
             include_closed=closed, search=search, location=location, since_days=since_days or None,
             profile=profile_id, matches_only=sort == "match", min_score=min_score,
-            watched_only=watched, yc_only=yc,
+            watched_only=watched, yc_only=yc, company_key=company,
         )
 
 
@@ -64,3 +65,13 @@ def require_write_access(authorization: Optional[str] = Header(None)) -> None:
 def require_fetch_enabled() -> None:
     if not settings.allow_fetch:
         raise HTTPException(status_code=403, detail="Fetching is done by the scheduled job on this deployment.")
+
+
+def get_writer():
+    """The LLM that writes outreach drafts (the configured provider, with GEMINI_API_KEY from the environment or
+    backend/.env), or None when none is set up. A dependency so tests can swap in a fake."""
+    from ..services.llm import get_classifier, load_env_key
+
+    load_env_key(cli.ROOT, "GEMINI_API_KEY")
+    cfg = cli.load_yaml("config.yaml")
+    return get_classifier({**cfg, "llm": {**cfg.get("llm", {}), "requests_per_minute": 0}})

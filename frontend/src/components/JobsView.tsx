@@ -2,11 +2,13 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useSyncExternalStore } from "react";
-import { api, type Job, type JobEdit, type JobsPage } from "@/lib/api";
+import { api, type DraftKind, type Job } from "@/lib/api";
 import { DEFAULT_FILTERS, type Filters } from "@/lib/filters";
 import { useDebounced } from "@/lib/useDebounced";
+import { useJobEditing, type Notice } from "@/lib/useJobEditing";
 import FilterPanel from "./FilterPanel";
 import JobsTable from "./JobsTable";
+import OutreachPanel from "./OutreachPanel";
 
 const PAGE_SIZE = 100;
 const FILTERS_KEY = "show-filters";
@@ -46,12 +48,13 @@ function Stat({ label, value }: { label: string; value: number | undefined }) {
 }
 
 export default function JobsView() {
+  const [outreach, setOutreach] = useState<{ job: Job; kind: DraftKind } | null>(null);
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [page, setPage] = useState(0);
-  const [edits, setEdits] = useState<Record<string, JobEdit>>({});
   const [bulkValue, setBulkValue] = useState("Yes");
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const { edits, draft, saveNow, labelJob } = useJobEditing(setNotice);
 
   // Text boxes are debounced so typing does not send a request per keystroke.
   const debounced = useDebounced(filters);
@@ -66,27 +69,6 @@ export default function JobsView() {
     placeholderData: keepPreviousData,
   });
 
-  // Edits save as soon as they are made. The row keeps the new value on screen while the request runs.
-  const save = useMutation({
-    mutationFn: ({ id, change }: { id: string; change: JobEdit }) => api.editJobs({ [id]: change }),
-    onSuccess: (_res, { id, change }) => {
-      // Update the rows already on screen instead of refetching, so a row doesn't jump or vanish under the cursor.
-      queryClient.setQueriesData<JobsPage>(
-        { queryKey: ["jobs"] },
-        (old) =>
-          old && {
-            ...old,
-            rows: old.rows.map((r) => (r.id === id ? ({ ...r, ...change } as Job) : r)),
-          },
-      );
-      setEdits((prev) => dropSaved(prev, id, change));
-      setNotice({ ok: true, text: "Saved." });
-    },
-    onError: (err, { id, change }) => {
-      setEdits((prev) => dropSaved(prev, id, change));
-      setNotice({ ok: false, text: `Not saved: ${err.message}` });
-    },
-  });
   const bulk = useMutation({
     mutationFn: () => api.bulkSponsorship(debounced, bulkValue),
     onSuccess: (res) => {
@@ -107,28 +89,6 @@ export default function JobsView() {
     setFilters(next);
     setPage(0);
   };
-  const draft = (id: string, change: JobEdit) => setEdits((prev) => ({ ...prev, [id]: { ...prev[id], ...change } }));
-  const label = useMutation({
-    mutationFn: ({ id, value }: { id: string; value: "good" | "bad" | null }) => api.labelJob(id, value),
-    onSuccess: (counts, { id, value }) => {
-      queryClient.setQueriesData<JobsPage>(
-        { queryKey: ["jobs"] },
-        (old) => old && { ...old, rows: old.rows.map((r) => (r.id === id ? { ...r, match_label: value } : r)) },
-      );
-      const total = counts.good + counts.bad;
-      const next =
-        total < 20
-          ? ` About ${20 - total} more (at least 5 of each) and the ranking can be tuned to you.`
-          : " Enough to tune: run `python -m app.cli tune`.";
-      setNotice({ ok: true, text: `Labels: ${counts.good} good, ${counts.bad} bad.${next}` });
-    },
-    onError: (err) => setNotice({ ok: false, text: `Label not saved: ${err.message}` }),
-  });
-  const saveNow = (id: string, change: JobEdit) => {
-    draft(id, change);
-    save.mutate({ id, change });
-  };
-
   return (
     <div className="space-y-3">
       <button
@@ -226,9 +186,19 @@ export default function JobsView() {
                 edits={edits}
                 onSave={saveNow}
                 onDraft={draft}
-                onLabel={(id, value) => label.mutate({ id, value })}
+                onLabel={labelJob}
+                onOutreach={(job, kind) => setOutreach({ job, kind })}
               />
             </div>
+          )}
+          {outreach && (
+            <OutreachPanel
+              key={outreach.job.id}
+              job={outreach.job}
+              kind={outreach.kind}
+              onKind={(kind) => setOutreach({ ...outreach, kind })}
+              onClose={() => setOutreach(null)}
+            />
           )}
 
           <nav className="flex items-center justify-between text-sm" aria-label="Pagination">
@@ -257,11 +227,3 @@ export default function JobsView() {
 }
 
 /** Edits left once `change` is saved (or failed): a field the person has changed again since stays. */
-function dropSaved(edits: Record<string, JobEdit>, id: string, change: JobEdit): Record<string, JobEdit> {
-  const left = { ...edits[id] } as Record<string, unknown>;
-  for (const [key, value] of Object.entries(change)) if (left[key] === value) delete left[key];
-  const next = { ...edits };
-  if (Object.keys(left).length) next[id] = left as JobEdit;
-  else delete next[id];
-  return next;
-}

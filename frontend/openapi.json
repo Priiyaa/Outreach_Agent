@@ -286,6 +286,17 @@
               "default": false,
               "title": "Yc"
             }
+          },
+          {
+            "name": "company",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Company"
+            }
           }
         ],
         "responses": {
@@ -548,6 +559,17 @@
               "type": "boolean",
               "default": false,
               "title": "Yc"
+            }
+          },
+          {
+            "name": "company",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Company"
             }
           }
         ],
@@ -820,6 +842,17 @@
             }
           },
           {
+            "name": "company",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Company"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -853,6 +886,147 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/draft": {
+      "get": {
+        "summary": "Latest Draft",
+        "description": "The last draft of this kind for the job, or null. Locked like writes: a draft carries details of your resume.",
+        "operationId": "latest_draft_api_jobs__job_id__draft_get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "linkedin",
+                "email"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OutreachDraft"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Draft Api Jobs  Job Id  Draft Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Make Draft",
+        "description": "Write a new draft from your resume and the job description (one LLM request, two if the first breaks a rule).",
+        "operationId": "make_draft_api_jobs__job_id__draft_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutreachDraft"
                 }
               }
             }
@@ -984,6 +1158,126 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ResumeDraft"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/resumes/{upload_id}/sections": {
+      "get": {
+        "summary": "Get Resume Sections",
+        "description": "The stored resume text as sections, to review and edit. Locked: it is the person's resume.",
+        "operationId": "get_resume_sections_api_resumes__upload_id__sections_get",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Upload Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeSections"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save Resume Sections",
+        "description": "Save the reviewed text; drafts are written from it from now on.",
+        "operationId": "save_resume_sections_api_resumes__upload_id__sections_put",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Upload Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeSections"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeSections"
                 }
               }
             }
@@ -1156,6 +1450,63 @@
           "value"
         ],
         "title": "BulkSponsorship"
+      },
+      "DraftRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "linkedin",
+              "email"
+            ],
+            "title": "Kind"
+          },
+          "llm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resume_text": {
+            "type": "string",
+            "maxLength": 40000,
+            "title": "Resume Text",
+            "default": ""
+          },
+          "recipient_name": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Recipient Name",
+            "default": ""
+          },
+          "recipient_role": {
+            "type": "string",
+            "enum": [
+              "",
+              "recruiter",
+              "hiring_manager",
+              "engineer",
+              "alum"
+            ],
+            "title": "Recipient Role",
+            "default": ""
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Context",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "DraftRequest"
       },
       "FetchStatus": {
         "properties": {
@@ -1336,6 +1687,11 @@
             "title": "Watched",
             "default": false
           },
+          "applied_elsewhere": {
+            "type": "integer",
+            "title": "Applied Elsewhere",
+            "default": 0
+          },
           "yc_batch": {
             "type": "string",
             "title": "Yc Batch",
@@ -1472,6 +1828,45 @@
         ],
         "title": "JobsPage"
       },
+      "LLMChoice": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "openai",
+              "anthropic",
+              "openai_compatible"
+            ],
+            "title": "Provider"
+          },
+          "api_key": {
+            "type": "string",
+            "maxLength": 400,
+            "minLength": 8,
+            "title": "Api Key"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Model",
+            "default": ""
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Base Url",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "api_key"
+        ],
+        "title": "LLMChoice",
+        "description": "Someone's own LLM, for one draft. The key is used for this request only: never stored or logged."
+      },
       "LabelCounts": {
         "properties": {
           "good": {
@@ -1552,6 +1947,60 @@
           "fetch_enabled"
         ],
         "title": "Meta"
+      },
+      "OutreachDraft": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "recipient_name": {
+            "type": "string",
+            "title": "Recipient Name"
+          },
+          "recipient_role": {
+            "type": "string",
+            "title": "Recipient Role"
+          },
+          "context": {
+            "type": "string",
+            "title": "Context"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "kind",
+          "subject",
+          "body",
+          "recipient_name",
+          "recipient_role",
+          "context",
+          "created_at"
+        ],
+        "title": "OutreachDraft",
+        "description": "A drafted LinkedIn note or email. Nothing is sent by the app."
       },
       "Profile": {
         "properties": {
@@ -1730,6 +2179,31 @@
                 "type": "null"
               }
             ]
+          },
+          "resume_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Text"
+          },
+          "resume_sections": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ResumeSection"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Sections"
           }
         },
         "type": "object",
@@ -1738,6 +2212,39 @@
           "resume"
         ],
         "title": "ResumeDraft"
+      },
+      "ResumeSection": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Title",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Text",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ResumeSection"
+      },
+      "ResumeSections": {
+        "properties": {
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ResumeSection"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Sections"
+          }
+        },
+        "type": "object",
+        "title": "ResumeSections",
+        "description": "The resume's text, split into its sections, as reviewed and edited by the person. Drafts use only this."
       },
       "ResumeUpload": {
         "properties": {
@@ -1869,6 +2376,11 @@
           "fresh_matches": {
             "type": "integer",
             "title": "Fresh Matches"
+          },
+          "recent_matches": {
+            "type": "integer",
+            "title": "Recent Matches",
+            "default": 0
           },
           "fresh_jobs": {
             "items": {

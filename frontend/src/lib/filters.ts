@@ -15,6 +15,8 @@ export type Filters = {
   search: string;
   location: string;
   sinceDays: number;
+  /** One company only (its key); "" = all. Used by the Applied companies page. */
+  company: string;
 };
 
 // An empty list means "all" to the API. Best match first: the score already hides jobs too senior for the profile,
@@ -34,6 +36,7 @@ export const DEFAULT_FILTERS: Filters = {
   search: "",
   location: "",
   sinceDays: 0,
+  company: "",
 };
 
 /** Query string for the API: repeatable params for lists, the rest as single values. */
@@ -51,6 +54,7 @@ export function toParams(f: Filters, paging?: { limit: number; offset: number })
   if (f.search.trim()) p.set("search", f.search.trim());
   if (f.location.trim()) p.set("location", f.location.trim());
   if (f.sinceDays > 0) p.set("since_days", String(f.sinceDays));
+  if (f.company) p.set("company", f.company);
   p.set("sort", f.sort);
   if (f.minScore > 0) p.set("min_score", String(f.minScore));
   if (paging) {

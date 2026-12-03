@@ -15,6 +15,11 @@ export type WatchedCompany = Schemas["WatchedCompany"];
 export type FreshJob = Schemas["FreshJob"];
 export type ResumeUpload = Schemas["ResumeUpload"];
 export type ResumeDraft = Schemas["ResumeDraft"];
+export type OutreachDraft = Schemas["OutreachDraft"];
+export type DraftRequest = Schemas["DraftRequest"];
+export type DraftKind = DraftRequest["kind"];
+export type LLMChoice = Schemas["LLMChoice"];
+export type ResumeSection = Schemas["ResumeSection"];
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -68,4 +73,14 @@ export const api = {
       headers: { "Content-Type": "application/pdf" },
     }),
   saveProfile: (profile: Profile) => request<ProfileSaved>("/api/profile", send("PUT", profile)),
+  /** The stored resume text (the owner's), split into sections to review. */
+  resumeSections: (uploadId: number) => request<{ sections: ResumeSection[] }>(`/api/resumes/${uploadId}/sections`),
+  saveResumeSections: (uploadId: number, sections: ResumeSection[]) =>
+    request<{ sections: ResumeSection[] }>(`/api/resumes/${uploadId}/sections`, send("PUT", { sections })),
+  /** The last saved draft of this kind for a job, or null. */
+  latestDraft: (jobId: string, kind: DraftKind) =>
+    request<OutreachDraft | null>(`/api/jobs/${encodeURIComponent(jobId)}/draft?kind=${kind}`),
+  /** Write a new draft from the resume and the job description. Nothing is sent anywhere. */
+  writeDraft: (jobId: string, body: DraftRequest) =>
+    request<OutreachDraft>(`/api/jobs/${encodeURIComponent(jobId)}/draft`, send("POST", body)),
 };

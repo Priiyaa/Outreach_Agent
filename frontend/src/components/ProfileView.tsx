@@ -3,6 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { api, type Profile, type ResumeUpload } from "@/lib/api";
+import { setResumeSections } from "@/lib/browserStore";
+import AISettingsCard from "./AISettingsCard";
+import ResumeTextEditor from "./ResumeTextEditor";
 
 const ROLE_LABELS: Record<string, string> = {
   ai: "AI / agentic / LLM",
@@ -62,14 +65,29 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
+function Toggle({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint: string;
+}) {
   return (
     <label className="flex cursor-pointer items-start justify-between gap-4 rounded-lg border border-zinc-200 px-3 py-2.5 dark:border-zinc-800">
       <span>
         <span className="block text-sm font-medium">{label}</span>
         <span className="block text-xs text-zinc-500">{hint}</span>
       </span>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-blue-600" />
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-1 h-4 w-4 shrink-0 accent-blue-600"
+      />
     </label>
   );
 }
@@ -106,9 +124,11 @@ export default function ProfileView() {
       resetText();
       const n = Object.keys(res.profile.skills ?? {}).length;
       const same = res.same_file_as ? ` It's the same file you uploaded on ${day(res.same_file_as.uploaded_at)}.` : "";
+      // the server isn't keeping the text: this browser does, as sections to review, for drafts
+      if (res.resume_sections) setResumeSections(res.resume_sections);
       setNotice({
         ok: true,
-        text: `Read ${res.resume.filename}: ${n} skills, ${res.profile.years_experience} year(s) of experience.${same} Check them below, then save.`,
+        text: `Read ${res.resume.filename}: ${n} skills, ${res.profile.years_experience} year(s) of experience.${same} Check them below and the resume text the drafts will use, then save.`,
       });
       queryClient.invalidateQueries({ queryKey: ["profile"] });
     },
@@ -160,8 +180,8 @@ export default function ProfileView() {
         <div>
           <h1 className="text-2xl font-semibold">Your profile</h1>
           <p className="mt-1 max-w-2xl text-sm text-zinc-500">
-            &ldquo;Best match&rdquo; on the Jobs page ranks every job against this. Upload your resume to fill it in, fix anything it got
-            wrong, then save to re-rank.
+            &ldquo;Best match&rdquo; on the Jobs page ranks every job against this. Upload your resume to fill it in, fix anything
+            it got wrong, then save to re-rank.
           </p>
         </div>
         {state.data && (
@@ -172,7 +192,10 @@ export default function ProfileView() {
       </header>
 
       {notice && (
-        <p role="status" className={`rounded-lg px-4 py-2.5 text-sm ${notice.ok ? "bg-green-100 dark:bg-green-950/40" : "bg-red-100 dark:bg-red-950/40"}`}>
+        <p
+          role="status"
+          className={`rounded-lg px-4 py-2.5 text-sm ${notice.ok ? "bg-green-100 dark:bg-green-950/40" : "bg-red-100 dark:bg-red-950/40"}`}
+        >
           {notice.text}
         </p>
       )}
@@ -196,13 +219,15 @@ export default function ProfileView() {
                 )}
               </p>
               <p className="text-sm text-zinc-500">
-                Uploaded {day(shownResume.uploaded_at)} · {shownResume.pages} page{shownResume.pages === 1 ? "" : "s"} · {kb(shownResume.size_bytes)} ·{" "}
-                {shownResume.skills} skills read · {shownResume.years_experience} yr experience
+                Uploaded {day(shownResume.uploaded_at)} · {shownResume.pages} page{shownResume.pages === 1 ? "" : "s"} ·{" "}
+                {kb(shownResume.size_bytes)} · {shownResume.skills} skills read · {shownResume.years_experience} yr experience
               </p>
             </div>
           ) : (
             <p className="text-sm text-zinc-500">
-              {state.data?.source === "none" ? "No resume yet. Upload one to build your profile." : "This profile wasn't built from an uploaded resume."}
+              {state.data?.source === "none"
+                ? "No resume yet. Upload one to build your profile."
+                : "This profile wasn't built from an uploaded resume."}
             </p>
           )}
           {history.length > 0 && (
@@ -217,7 +242,9 @@ export default function ProfileView() {
                     <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-3 py-2">
                       <span className="min-w-0 break-all">
                         {r.filename}
-                        {r.id === inUse?.id && <span className="ml-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">in use</span>}
+                        {r.id === inUse?.id && (
+                          <span className="ml-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">in use</span>
+                        )}
                         {earlier && <span className="ml-2 text-xs text-zinc-500">same file as {day(earlier.uploaded_at)}</span>}
                       </span>
                       <span className="whitespace-nowrap text-xs text-zinc-500 tabular-nums">
@@ -230,7 +257,8 @@ export default function ProfileView() {
             </details>
           )}
           <p className="text-xs text-zinc-500">
-            Only the file&rsquo;s name, size and what was read from it are kept. The PDF itself is never stored.
+            The PDF itself is never stored. Its name, size and what was read from it are kept; its text is kept either for this
+            board&rsquo;s owner on the server or, for anyone else, only in their own browser, to write drafts.
           </p>
         </div>
 
@@ -246,7 +274,9 @@ export default function ProfileView() {
             pick(e.dataTransfer.files?.[0]);
           }}
           className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-4 py-6 text-center text-sm transition-colors ${
-            dragging ? "border-blue-500 bg-blue-50 dark:bg-blue-950/30" : "border-zinc-300 hover:border-blue-400 dark:border-zinc-700"
+            dragging
+              ? "border-blue-500 bg-blue-50 dark:bg-blue-950/30"
+              : "border-zinc-300 hover:border-blue-400 dark:border-zinc-700"
           } ${upload.isPending ? "pointer-events-none opacity-60" : ""}`}
         >
           <input
@@ -257,10 +287,14 @@ export default function ProfileView() {
             className="sr-only"
             onChange={(e) => pick(e.target.files?.[0])}
           />
-          <span className="font-medium">{upload.isPending ? "Reading resume…" : shownResume ? "Upload a new version" : "Upload your resume"}</span>
+          <span className="font-medium">
+            {upload.isPending ? "Reading resume…" : shownResume ? "Upload a new version" : "Upload your resume"}
+          </span>
           <span className="text-xs text-zinc-500">Drop a PDF here or click to browse · up to 5 MB</span>
         </label>
       </section>
+
+      <ResumeTextEditor key={shownResume?.id ?? "none"} uploadId={shownResume?.id ?? null} autoOpen={draftResume !== null} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title="Eligibility" hint="Jobs you can't realistically get are hidden, not just ranked lower.">
@@ -268,14 +302,22 @@ export default function ProfileView() {
             <label className="space-y-1 text-sm">
               <span className="block text-zinc-600 dark:text-zinc-400">Years of full-time experience</span>
               <input
-                type="number" min={0} max={40} value={profile.years_experience} className={field}
+                type="number"
+                min={0}
+                max={40}
+                value={profile.years_experience}
+                className={field}
                 onChange={(e) => edit({ years_experience: Math.max(0, Number(e.target.value) || 0) })}
               />
             </label>
             <label className="space-y-1 text-sm">
               <span className="block text-zinc-600 dark:text-zinc-400">Hide jobs asking for more than (years)</span>
               <input
-                type="number" min={0} max={40} value={profile.max_years_required} className={field}
+                type="number"
+                min={0}
+                max={40}
+                value={profile.max_years_required}
+                className={field}
                 onChange={(e) => edit({ max_years_required: Math.max(0, Number(e.target.value) || 0) })}
               />
             </label>
@@ -287,7 +329,12 @@ export default function ProfileView() {
               label="I need visa sponsorship"
               hint="Hides jobs that won't sponsor, need a clearance or are for citizens only."
             />
-            <Toggle checked={profile.has_phd} onChange={(v) => edit({ has_phd: v })} label="I have a PhD" hint="Otherwise PhD-required roles rank lower." />
+            <Toggle
+              checked={profile.has_phd}
+              onChange={(v) => edit({ has_phd: v })}
+              label="I have a PhD"
+              hint="Otherwise PhD-required roles rank lower."
+            />
           </div>
         </Section>
 
@@ -300,10 +347,17 @@ export default function ProfileView() {
               className={field}
               onChange={(e) => {
                 setLocations(e.target.value);
-                edit({ preferred_locations: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) });
+                edit({
+                  preferred_locations: e.target.value
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                });
               }}
             />
-            <span className="block text-xs text-zinc-500">Comma separated. Leave empty for anywhere in the US; listed places rank a little higher.</span>
+            <span className="block text-xs text-zinc-500">
+              Comma separated. Leave empty for anywhere in the US; listed places rank a little higher.
+            </span>
           </label>
           <label className="block space-y-1 text-sm">
             <span className="block text-zinc-600 dark:text-zinc-400">Languages you speak besides English</span>
@@ -313,7 +367,12 @@ export default function ProfileView() {
               className={field}
               onChange={(e) => {
                 setLanguages(e.target.value);
-                edit({ languages: e.target.value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) });
+                edit({
+                  languages: e.target.value
+                    .split(",")
+                    .map((s) => s.trim().toLowerCase())
+                    .filter(Boolean),
+                });
               }}
             />
             <span className="block text-xs text-zinc-500">Jobs that require any other language are hidden.</span>
@@ -334,7 +393,12 @@ export default function ProfileView() {
                   </span>
                 </span>
                 <input
-                  type="range" min={0} max={1} step={0.05} value={value} aria-label={`Weight for ${ROLE_LABELS[f] ?? f}`}
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={value}
+                  aria-label={`Weight for ${ROLE_LABELS[f] ?? f}`}
                   className="w-full accent-blue-600"
                   onChange={(e) => edit({ role_weights: { ...profile.role_weights, [f]: Number(e.target.value) } })}
                 />
@@ -344,7 +408,10 @@ export default function ProfileView() {
         </div>
       </Section>
 
-      <Section title={`Skills (${skills.length})`} hint="Jobs whose description names more of your skills rank higher; core skills count the most.">
+      <Section
+        title={`Skills (${skills.length})`}
+        hint="Jobs whose description names more of your skills rank higher; core skills count the most."
+      >
         <div className="grid gap-4 md:grid-cols-3">
           {[3, 2, 1].map((level) => {
             const group = skills.filter(([, l]) => l === level);
@@ -410,10 +477,16 @@ export default function ProfileView() {
         )}
       </Section>
 
+      <AISettingsCard />
+
       <div className="sticky bottom-4 z-10">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95">
           <span className="text-sm text-zinc-600 dark:text-zinc-400">
-            {save.isPending ? "Re-ranking every job against your profile (about 10 s)…" : dirty ? "You have unsaved changes." : "All changes saved."}
+            {save.isPending
+              ? "Re-ranking every job against your profile (about 10 s)…"
+              : dirty
+                ? "You have unsaved changes."
+                : "All changes saved."}
           </span>
           <div className="flex items-center gap-3">
             {dirty && !save.isPending && (

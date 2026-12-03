@@ -67,10 +67,11 @@ def watched_summary(db, profile: str, now: datetime | None = None) -> list[dict]
     counts = {
         r["company_key"]: r for r in db.query(
             "SELECT j.company_key, COUNT(*) AS open_matches, "
+            "SUM(CASE WHEN COALESCE(NULLIF(j.posted_at, ''), j.first_seen) >= :cutoff THEN 1 ELSE 0 END) AS recent, "
             "SUM(CASE WHEN COALESCE(NULLIF(j.posted_at, ''), j.first_seen) >= :cutoff AND j.status = 'new' "
             "THEN 1 ELSE 0 END) AS fresh "
             "FROM jobs j JOIN job_matches m ON m.job_id = j.id AND m.profile = :profile "
-            "WHERE j.closed_at IS NULL AND j.company_key IN (SELECT company_key FROM watched_companies) "
+            "WHERE j.closed_at IS NULL AND j.dup_of IS NULL AND j.company_key IN (SELECT company_key FROM watched_companies) "
             "GROUP BY j.company_key", cutoff=cutoff, profile=profile)
     }
     fresh_jobs: dict[str, list[dict]] = {}
@@ -78,7 +79,7 @@ def watched_summary(db, profile: str, now: datetime | None = None) -> list[dict]
             "SELECT j.id, j.company_key, j.title, j.url, j.location, j.also_in, "
             "COALESCE(NULLIF(j.posted_at, ''), j.first_seen) AS posted, m.score "
             "FROM jobs j JOIN job_matches m ON m.job_id = j.id AND m.profile = :profile "
-            "WHERE j.closed_at IS NULL AND j.status = 'new' AND COALESCE(NULLIF(j.posted_at, ''), j.first_seen) >= :cutoff "
+            "WHERE j.closed_at IS NULL AND j.dup_of IS NULL AND j.status = 'new' AND COALESCE(NULLIF(j.posted_at, ''), j.first_seen) >= :cutoff "
             "AND j.company_key IN (SELECT company_key FROM watched_companies) "
             "ORDER BY m.score DESC, posted DESC, j.title", cutoff=cutoff, profile=profile):
         jobs = fresh_jobs.setdefault(r["company_key"], [])
@@ -91,6 +92,7 @@ def watched_summary(db, profile: str, now: datetime | None = None) -> list[dict]
             "company_key": r["company_key"], "company": r["name"], "boards": [], "added_at": r["added_at"],
             "open_matches": int((counts.get(r["company_key"]) or {}).get("open_matches") or 0),
             "fresh_matches": int((counts.get(r["company_key"]) or {}).get("fresh") or 0),
+            "recent_matches": int((counts.get(r["company_key"]) or {}).get("recent") or 0),
             "fresh_jobs": fresh_jobs.get(r["company_key"], []),
         })
         if r["board"]:

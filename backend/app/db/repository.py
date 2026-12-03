@@ -272,26 +272,54 @@ class DB:
         self.execute("INSERT INTO profiles (id, data, updated_at) VALUES (:id, :data, :ts)",
                      {"id": profile_id, "data": json.dumps(data), "ts": ts})
 
+    # Every column but `text`: the resume's words are read only for drafting (resume_text), never listed.
+    _UPLOAD_COLUMNS = "id, profile, filename, size_bytes, pages, sha256, skills, years_experience, uploaded_at"
+
     def add_resume_upload(self, profile: str, filename: str, size_bytes: int, pages: int, sha256: str, skills: int,
-                          years_experience: int, ts: str) -> dict:
-        """Record an uploaded resume (not the file). Returns the stored row."""
+                          years_experience: int, ts: str, resume_text: str = "") -> dict:
+        """Record an uploaded resume (its text, not the file). Returns the stored row, without the text."""
         with self.engine.begin() as conn:
             row = conn.execute(text(
                 "INSERT INTO resume_uploads (profile, filename, size_bytes, pages, sha256, skills, years_experience, "
-                "uploaded_at) VALUES (:p, :f, :s, :pg, :h, :sk, :y, :ts) RETURNING id"),
+                "uploaded_at, text) VALUES (:p, :f, :s, :pg, :h, :sk, :y, :ts, :t) RETURNING id"),
                 {"p": profile, "f": filename, "s": size_bytes, "pg": pages, "h": sha256, "sk": skills,
-                 "y": years_experience, "ts": ts}).scalar_one()
+                 "y": years_experience, "ts": ts, "t": resume_text}).scalar_one()
         return self.resume_upload(int(row))
 
     def resume_upload(self, upload_id: int) -> dict | None:
-        rows = self.query("SELECT * FROM resume_uploads WHERE id = :i", i=upload_id)
+        rows = self.query(f"SELECT {self._UPLOAD_COLUMNS} FROM resume_uploads WHERE id = :i", i=upload_id)
         return dict(rows[0]) if rows else None
 
     def resume_uploads(self, profile: str, limit: int = 20) -> list[dict]:
-        """Uploaded resumes, newest first."""
+        """Uploaded resumes, newest first (without their text)."""
         return [dict(r) for r in self.query(
-            "SELECT * FROM resume_uploads WHERE profile = :p ORDER BY uploaded_at DESC, id DESC LIMIT :n",
-            p=profile, n=int(limit))]
+            f"SELECT {self._UPLOAD_COLUMNS} FROM resume_uploads WHERE profile = :p "
+            "ORDER BY uploaded_at DESC, id DESC LIMIT :n", p=profile, n=int(limit))]
+
+    def resume_text(self, upload_id: int | None) -> str:
+        """The text of an uploaded resume, for writing drafts on the server. '' when unknown or not kept."""
+        if upload_id is None:
+            return ""
+        return self.scalar("SELECT text FROM resume_uploads WHERE id = :i", i=int(upload_id)) or ""
+
+    def set_resume_text(self, upload_id: int, resume_text: str) -> int:
+        """Replace an upload's text with the version the person reviewed and edited."""
+        return self.execute("UPDATE resume_uploads SET text = :t WHERE id = :i", {"t": resume_text, "i": int(upload_id)})
+
+    def save_draft(self, profile: str, job_id: str, kind: str, body: str, subject: str, recipient_name: str,
+                   recipient_role: str, context: str, model: str, ts: str) -> dict:
+        with self.engine.begin() as conn:
+            row = conn.execute(text(
+                "INSERT INTO outreach_drafts (profile, job_id, kind, recipient_name, recipient_role, context, subject, "
+                "body, model, created_at) VALUES (:p, :j, :k, :rn, :rr, :c, :s, :b, :m, :ts) RETURNING id"),
+                {"p": profile, "j": job_id, "k": kind, "rn": recipient_name, "rr": recipient_role, "c": context,
+                 "s": subject, "b": body, "m": model, "ts": ts}).scalar_one()
+        return dict(self.query("SELECT * FROM outreach_drafts WHERE id = :i", i=int(row))[0])
+
+    def latest_draft(self, profile: str, job_id: str, kind: str) -> dict | None:
+        rows = self.query("SELECT * FROM outreach_drafts WHERE profile = :p AND job_id = :j AND kind = :k "
+                          "ORDER BY created_at DESC, id DESC LIMIT 1", p=profile, j=job_id, k=kind)
+        return dict(rows[0]) if rows else None
 
     def update_job_fields(self, job_id: str, status: str | None = None, sponsorship: str | None = None,
                           sponsorship_note: str | None = None) -> None:

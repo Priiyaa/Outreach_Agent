@@ -15,7 +15,7 @@ const job: Job = {
   id: "j1", company: "Acme", title: "Software Engineer, New Grad", location: "Chicago, IL",
   cs_role_evidence: "title: Software", role_family: "", experience: "New grad",
   sponsorship: "Unknown", sponsorship_note: "", status: "new", url: "https://example.com/1",
-  first_seen: "2026-10-15T18:34:49+00:00", match_score: null, match_reasons: "", watched: false, yc_batch: "", match_label: null, also_in: "",
+  first_seen: "2026-10-15T18:34:49+00:00", match_score: null, match_reasons: "", watched: false, yc_batch: "", match_label: null, also_in: "", applied_elsewhere: 0,
 };
 
 describe("JobsTable", () => {
@@ -31,6 +31,24 @@ describe("JobsTable", () => {
   it("shows a role posted in other cities as one row with a count", () => {
     render(<JobsTable rows={[{ ...job, also_in: "Austin, TX; Seattle, WA" }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />);
     expect(screen.getByText("+2 more locations")).toHaveAttribute("title", "Same role, also posted in: Austin, TX; Seattle, WA");
+  });
+
+  it("says when you applied to a different role at the company, not this one", () => {
+    const { rerender } = render(
+      <JobsTable rows={[{ ...job, watched: true, applied_elsewhere: 1 }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />,
+    );
+    expect(screen.getByText("You applied to 1 other role here")).toBeInTheDocument();
+    expect(screen.queryByText(/Applied here/)).toBeNull();
+    rerender(<JobsTable rows={[{ ...job, watched: true, applied_elsewhere: 1, status: "applied" }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />);
+    expect(screen.queryByText(/other role/)).toBeNull(); // this one is applied: the status says so
+  });
+
+  it("opens the outreach panel for a LinkedIn note or an email", async () => {
+    const onOutreach = vi.fn();
+    render(<JobsTable rows={[job]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} onOutreach={onOutreach} />);
+    await userEvent.click(screen.getByRole("button", { name: `Draft a LinkedIn note for ${job.title}` }));
+    await userEvent.click(screen.getByRole("button", { name: `Draft an email for ${job.title}` }));
+    expect(onOutreach.mock.calls.map((c) => c[1])).toEqual(["linkedin", "email"]);
   });
 
   it("reports an edit with just the changed field", async () => {
@@ -79,9 +97,9 @@ describe("JobsTable", () => {
     expect(onSave).toHaveBeenCalledWith("j1", { sponsorship_note: "E-Verify" });
   });
 
-  it("tags companies you applied to", () => {
+  it("tags a company you're tracking when you haven't applied to any of its other roles", () => {
     render(<JobsTable rows={[{ ...job, watched: true }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />);
-    expect(screen.getByText("Applied here")).toHaveAttribute("title", expect.stringContaining("checked on every fetch"));
+    expect(screen.getByText("Company you’re tracking")).toHaveAttribute("title", expect.stringContaining("checked on every fetch"));
   });
 
   it("labels Y Combinator companies with their batch", () => {

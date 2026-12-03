@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     write_token: Optional[str] = None
     # Turn off the in-app fetch button on hosts that sleep (the scheduled GitHub Action does the fetching).
     allow_fetch: bool = True
+    # Where an uploaded resume's text is kept for writing drafts. True: in the database (the board owner's resume).
+    # False: not on the server at all; the upload hands the text back for the person's browser to keep and send with
+    # each draft. With per-person accounts this becomes "owner yes, everyone else no".
+    resume_text_on_server: bool = True
     # Origins allowed to call the API from a browser (the React app). Any of these forms works in the env var:
     #   https://app.vercel.app    https://a.vercel.app,https://b.com    ["https://a.vercel.app","https://b.com"]
     # Kept as text and parsed below, because a list-typed setting only accepts JSON and fails the whole start-up.

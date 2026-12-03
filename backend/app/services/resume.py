@@ -146,3 +146,68 @@ def draft_profile(text: str, current: Profile | None, today: date | None = None)
         "languages": list(base.languages),
         "resume_id": base.resume_id,
     }
+
+
+# ---- the text as sections, for the person to review and edit ---------------------------------------------------
+
+# Headings a resume commonly uses, on a line of their own ("EXPERIENCE", "Technical Skills:", "Projects")
+_HEADING = re.compile(
+    r"^[ \t]*((?:work |professional |relevant |research |industry )?experience|employment(?: history)?|education"
+    r"|(?:technical |personal |academic |selected |key )?projects|(?:technical |core )?skills(?: (?:&|and) \w+)?"
+    r"|summary|professional summary|profile|objective|about me|publications|certifications?|licenses? (?:&|and) \w+"
+    r"|awards?(?: (?:&|and) \w+)?|honors?(?: (?:&|and) \w+)?|achievements|leadership(?: (?:&|and) \w+)?"
+    r"|volunteer(?:ing| experience)?|activities|extracurricular activities|interests|languages|relevant coursework"
+    r"|coursework|research)[ \t]*:?[ \t]*$",
+    re.I | re.M)
+_BULLET = re.compile(r"^[ \t]*[•●▪■◦‣∙·\-–*][ \t]+", re.M)
+MAX_SECTIONS = 30
+
+
+def _tidy(text: str) -> str:
+    """PDF text is ragged: bullets come in many shapes and long lines are broken where the page wrapped them.
+    Normalise bullets to '• ' and rejoin a line that continues the sentence above (it starts in lower case)."""
+    lines = [line.rstrip() for line in _BULLET.sub("• ", text).splitlines()]
+    out: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if out and stripped and out[-1] and stripped[0].islower() and not out[-1].endswith((".", ":", ";")):
+            out[-1] = f"{out[-1]} {stripped}"
+        else:
+            out.append(stripped)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+_SAVED_HEADING = re.compile(r"^## (.+)$", re.M)  # how reviewed text marks its headings (join_sections)
+
+
+def _saved_sections(text: str) -> list[dict]:
+    parts = _SAVED_HEADING.split(text)  # [before, title1, body1, title2, body2, ...]
+    sections = [{"title": "Name and contact", "text": parts[0].strip()}] if parts[0].strip() else []
+    sections += [{"title": parts[i].strip(), "text": parts[i + 1].strip()} for i in range(1, len(parts) - 1, 2)]
+    return sections[:MAX_SECTIONS]
+
+
+def resume_sections(text: str) -> list[dict]:
+    """The resume as [{"title", "text"}] in its own order: what comes before the first heading (name, contact,
+    often a summary) first, then one entry per heading as the resume words it. Text saved after review keeps the
+    person's own sections exactly (its headings are marked "## ")."""
+    if _SAVED_HEADING.search(text or ""):
+        return _saved_sections(text)
+    sections, title, start = [], "Name and contact", 0
+    for m in _HEADING.finditer(text or ""):
+        body = _tidy(text[start:m.start()])
+        if body:
+            sections.append({"title": title, "text": body})
+        title, start = m.group(1).strip().title(), m.end()
+    body = _tidy((text or "")[start:])
+    if body:
+        sections.append({"title": title, "text": body})
+    return sections[:MAX_SECTIONS]
+
+
+def join_sections(sections: list[dict]) -> str:
+    """The text drafts are written from: each heading marked "## " on its own line, then its text. The marker lets
+    resume_sections give the same sections back, including ones the person added."""
+    parts = [f"## {(s.get('title') or 'Section').strip() or 'Section'}\n{(s.get('text') or '').strip()}"
+             for s in sections if (s.get("text") or "").strip()]
+    return "\n\n".join(parts)

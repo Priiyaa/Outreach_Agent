@@ -70,3 +70,20 @@ def test_pdf_text_rejects_non_pdfs():
         pdf_text(b"%PDF" + b"0" * (5 * 1024 * 1024))
     with pytest.raises(ResumeError):
         pdf_text(b"%PDF-1.4 broken")
+
+
+def test_resume_text_is_split_into_sections_and_survives_editing():
+    from app.services.resume import join_sections, resume_sections
+    raw = ("Priya Example\nAustin, TX | priya@example.com\nSUMMARY\nBackend engineer who likes building\nreliable services.\n"
+           "EXPERIENCE\nSoftware Engineer, Acme  2023 - Present\n● Built a RAG search service in Python that cut support\n"
+           "tickets by 30%.\n▪ Wrote 700+ unit tests.\nTechnical Skills:\nPython, FastAPI, SQL\nEDUCATION\nM.S. CS, 2023")
+    sections = resume_sections(raw)
+    assert [s["title"] for s in sections] == ["Name and contact", "Summary", "Experience", "Technical Skills", "Education"]
+    assert sections[1]["text"] == "Backend engineer who likes building reliable services."  # wrapped line rejoined
+    assert sections[2]["text"].splitlines()[1:] == [
+        "• Built a RAG search service in Python that cut support tickets by 30%.", "• Wrote 700+ unit tests."]
+    edited = sections + [{"title": "Hackathons", "text": "Won HackTX 2024 with a voice agent."}]
+    edited[0]["text"] = "Priya Example\npriya@example.com"
+    again = resume_sections(join_sections(edited))
+    assert again == [s for s in edited]  # your own sections and headings come back exactly
+    assert join_sections([{"title": "Empty", "text": "  "}]) == ""

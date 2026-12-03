@@ -139,6 +139,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{job_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest Draft
+         * @description The last draft of this kind for the job, or null. Locked like writes: a draft carries details of your resume.
+         */
+        get: operations["latest_draft_api_jobs__job_id__draft_get"];
+        put?: never;
+        /**
+         * Make Draft
+         * @description Write a new draft from your resume and the job description (one LLM request, two if the first breaks a rule).
+         */
+        post: operations["make_draft_api_jobs__job_id__draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profile": {
         parameters: {
             query?: never;
@@ -175,6 +199,30 @@ export interface paths {
          *     recorded (name, size, pages, a fingerprint and what was read from it) but the file itself is dropped.
          */
         post: operations["read_resume_api_profile_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/resumes/{upload_id}/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Resume Sections
+         * @description The stored resume text as sections, to review and edit. Locked: it is the person's resume.
+         */
+        get: operations["get_resume_sections_api_resumes__upload_id__sections_get"];
+        /**
+         * Save Resume Sections
+         * @description Save the reviewed text; drafts are written from it from now on.
+         */
+        put: operations["save_resume_sections_api_resumes__upload_id__sections_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -244,6 +292,36 @@ export interface components {
         BulkSponsorship: {
             /** Value */
             value: string;
+        };
+        /** DraftRequest */
+        DraftRequest: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "linkedin" | "email";
+            llm?: components["schemas"]["LLMChoice"] | null;
+            /**
+             * Resume Text
+             * @default
+             */
+            resume_text: string;
+            /**
+             * Recipient Name
+             * @default
+             */
+            recipient_name: string;
+            /**
+             * Recipient Role
+             * @default
+             * @enum {string}
+             */
+            recipient_role: "" | "recruiter" | "hiring_manager" | "engineer" | "alum";
+            /**
+             * Context
+             * @default
+             */
+            context: string;
         };
         /** FetchStatus */
         FetchStatus: {
@@ -333,6 +411,11 @@ export interface components {
              */
             watched: boolean;
             /**
+             * Applied Elsewhere
+             * @default 0
+             */
+            applied_elsewhere: number;
+            /**
              * Yc Batch
              * @default
              */
@@ -375,6 +458,29 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["Job"][];
         };
+        /**
+         * LLMChoice
+         * @description Someone's own LLM, for one draft. The key is used for this request only: never stored or logged.
+         */
+        LLMChoice: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "gemini" | "openai" | "anthropic" | "openai_compatible";
+            /** Api Key */
+            api_key: string;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+        };
         /** LabelCounts */
         LabelCounts: {
             /** Good */
@@ -401,6 +507,30 @@ export interface components {
             writes_locked: boolean;
             /** Fetch Enabled */
             fetch_enabled: boolean;
+        };
+        /**
+         * OutreachDraft
+         * @description A drafted LinkedIn note or email. Nothing is sent by the app.
+         */
+        OutreachDraft: {
+            /** Id */
+            id: number;
+            /** Job Id */
+            job_id: string;
+            /** Kind */
+            kind: string;
+            /** Subject */
+            subject: string;
+            /** Body */
+            body: string;
+            /** Recipient Name */
+            recipient_name: string;
+            /** Recipient Role */
+            recipient_role: string;
+            /** Context */
+            context: string;
+            /** Created At */
+            created_at: string;
         };
         /**
          * Profile
@@ -476,6 +606,31 @@ export interface components {
             profile: components["schemas"]["Profile"];
             resume: components["schemas"]["ResumeUpload"];
             same_file_as?: components["schemas"]["ResumeUpload"] | null;
+            /** Resume Text */
+            resume_text?: string | null;
+            /** Resume Sections */
+            resume_sections?: components["schemas"]["ResumeSection"][] | null;
+        };
+        /** ResumeSection */
+        ResumeSection: {
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
+        /**
+         * ResumeSections
+         * @description The resume's text, split into its sections, as reviewed and edited by the person. Drafts use only this.
+         */
+        ResumeSections: {
+            /** Sections */
+            sections?: components["schemas"]["ResumeSection"][];
         };
         /**
          * ResumeUpload
@@ -531,6 +686,11 @@ export interface components {
             open_matches: number;
             /** Fresh Matches */
             fresh_matches: number;
+            /**
+             * Recent Matches
+             * @default 0
+             */
+            recent_matches: number;
             /**
              * Fresh Jobs
              * @default []
@@ -636,6 +796,7 @@ export interface operations {
                 min_score?: number;
                 watched?: boolean;
                 yc?: boolean;
+                company?: string;
             };
             header?: never;
             path?: never;
@@ -717,6 +878,7 @@ export interface operations {
                 min_score?: number;
                 watched?: boolean;
                 yc?: boolean;
+                company?: string;
             };
             header?: never;
             path?: never;
@@ -798,6 +960,7 @@ export interface operations {
                 min_score?: number;
                 watched?: boolean;
                 yc?: boolean;
+                company?: string;
             };
             header?: {
                 authorization?: string | null;
@@ -818,6 +981,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    latest_draft_api_jobs__job_id__draft_get: {
+        parameters: {
+            query: {
+                kind: "linkedin" | "email";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutreachDraft"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_draft_api_jobs__job_id__draft_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutreachDraft"];
                 };
             };
             /** @description Validation Error */
@@ -906,6 +1141,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResumeDraft"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_resume_sections_api_resumes__upload_id__sections_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                upload_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeSections"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_resume_sections_api_resumes__upload_id__sections_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                upload_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeSections"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeSections"];
                 };
             };
             /** @description Validation Error */

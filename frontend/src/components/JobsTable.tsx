@@ -1,6 +1,6 @@
 "use client";
 
-import type { Job, JobEdit, Meta } from "@/lib/api";
+import type { DraftKind, Job, JobEdit, Meta } from "@/lib/api";
 import { scoreClass } from "@/lib/score";
 
 type Props = {
@@ -14,7 +14,12 @@ type Props = {
   onDraft: (id: string, change: JobEdit) => void;
   /** Mark the match good or bad for you (null clears it); used to tune the ranking. */
   onLabel?: (id: string, label: "good" | "bad" | null) => void;
+  /** Open the outreach panel to draft a LinkedIn note or an email for this job. */
+  onOutreach?: (job: Job, kind: DraftKind) => void;
 };
+
+const outreachButton =
+  "rounded border border-zinc-300 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 hover:border-blue-400 hover:text-blue-700 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-blue-400";
 
 const labelButton = (on: boolean, tone: string) =>
   `rounded px-1 text-sm leading-none ${on ? tone : "opacity-40 grayscale hover:opacity-100 hover:grayscale-0"}`;
@@ -30,13 +35,23 @@ export const STATUS_ROW: Record<string, string> = {
 
 const control = "rounded border border-zinc-300 bg-transparent px-1.5 py-1 text-sm dark:border-zinc-700";
 
-export default function JobsTable({ rows, meta, edits, onSave, onDraft, onLabel }: Props) {
+export default function JobsTable({ rows, meta, edits, onSave, onDraft, onLabel, onOutreach }: Props) {
   return (
     <div className="overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
       <table className="w-full min-w-[1000px] text-left text-sm">
         <thead className="sticky top-0 bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
           <tr>
-            {["Match", "Company and title", "Location", "Role", "Experience", "Sponsors?", "Sponsorship note", "Status", "Posted"].map((h) => (
+            {[
+              "Match",
+              "Company and title",
+              "Location",
+              "Role",
+              "Experience",
+              "Sponsors?",
+              "Sponsorship note",
+              "Status",
+              "Posted",
+            ].map((h) => (
               <th key={h} className="whitespace-nowrap px-3 py-2 font-medium">
                 {h}
               </th>
@@ -53,10 +68,15 @@ export default function JobsTable({ rows, meta, edits, onSave, onDraft, onLabel 
               <tr key={job.id} data-status={status} className={STATUS_ROW[status]}>
                 <td className={cell}>
                   {job.match_score == null ? (
-                    <span className="text-zinc-400" title="Not a fit for your profile (too senior, no sponsorship ...)">-</span>
+                    <span className="text-zinc-400" title="Not a fit for your profile (too senior, no sponsorship ...)">
+                      -
+                    </span>
                   ) : (
                     <div className="flex flex-col items-start gap-1">
-                      <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${scoreClass(job.match_score)}`} title={job.match_reasons}>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-xs font-semibold ${scoreClass(job.match_score)}`}
+                        title={job.match_reasons}
+                      >
                         {job.match_score}
                       </span>
                       {onLabel && (
@@ -95,19 +115,52 @@ export default function JobsTable({ rows, meta, edits, onSave, onDraft, onLabel 
                         YC {job.yc_batch}
                       </span>
                     )}
-                    {job.watched && (
+                    {status !== "applied" && (job.applied_elsewhere ?? 0) > 0 ? (
                       <span
                         className="rounded bg-violet-100 px-1.5 py-0.5 text-[11px] font-medium text-violet-800 dark:bg-violet-900/40 dark:text-violet-300"
-                        title="You applied here before. This company's careers page is checked on every fetch."
+                        title="Not this role: you applied to a different role at this company. Its careers page is checked on every fetch."
                       >
-                        Applied here
+                        You applied to {job.applied_elsewhere} other {job.applied_elsewhere === 1 ? "role" : "roles"} here
                       </span>
+                    ) : (
+                      status !== "applied" &&
+                      job.watched && (
+                        <span
+                          className="rounded bg-violet-100 px-1.5 py-0.5 text-[11px] font-medium text-violet-800 dark:bg-violet-900/40 dark:text-violet-300"
+                          title="A company on your Applied companies list. Its careers page is checked on every fetch."
+                        >
+                          Company you&rsquo;re tracking
+                        </span>
+                      )
                     )}
                   </div>
-                  <a href={job.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline dark:text-blue-400">
+                  <a
+                    href={job.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 hover:underline dark:text-blue-400"
+                  >
                     {job.title}
                   </a>
                   {job.match_reasons && <p className="mt-0.5 text-xs text-zinc-500">{job.match_reasons}</p>}
+                  {onOutreach && (
+                    <div className="mt-1.5 flex gap-1.5">
+                      <button
+                        className={outreachButton}
+                        aria-label={`Draft a LinkedIn note for ${job.title}`}
+                        onClick={() => onOutreach(job, "linkedin")}
+                      >
+                        LinkedIn note
+                      </button>
+                      <button
+                        className={outreachButton}
+                        aria-label={`Draft an email for ${job.title}`}
+                        onClick={() => onOutreach(job, "email")}
+                      >
+                        Email
+                      </button>
+                    </div>
+                  )}
                 </td>
                 <td className={cell}>
                   {job.location || "-"}
@@ -157,7 +210,10 @@ export default function JobsTable({ rows, meta, edits, onSave, onDraft, onLabel 
                     ))}
                   </select>
                 </td>
-                <td className={`${cell} whitespace-nowrap text-zinc-500`} title={`Tracker first saw it on ${job.first_seen.slice(0, 10)}`}>
+                <td
+                  className={`${cell} whitespace-nowrap text-zinc-500`}
+                  title={`Tracker first saw it on ${job.first_seen.slice(0, 10)}`}
+                >
                   {posted}
                 </td>
               </tr>

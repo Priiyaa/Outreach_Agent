@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, timezone
-from typing import Dict, List
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -12,8 +12,11 @@ from ..core.config import settings
 from ..db.repository import DB, SPONSORSHIP_VALUES
 from ..services.classify import EXPERIENCE_VALUES
 from ..services.fetch_runner import fetch_runner
+from ..services.llm import LLMUnavailable
+from ..services.llm_providers import LLMChoice, make_writer
 from ..services.match import SKILL_NAMES, load_active_profile, profile_from_dict, profile_to_dict, score_all
-from ..services.resume import MAX_RESUME_BYTES, ResumeError, draft_profile, read_pdf
+from ..services.outreach import DraftError, write_draft
+from ..services.resume import MAX_RESUME_BYTES, ResumeError, draft_profile, join_sections, read_pdf, resume_sections
 from ..services.views import (
     STATUS_LABELS,
     apply_job_edits,
@@ -24,7 +27,7 @@ from ..services.views import (
 )
 from ..services.watch import unwatch, watched_summary
 from . import schemas
-from .deps import JobFilters, active_profile_id, get_db, require_fetch_enabled, require_write_access
+from .deps import JobFilters, active_profile_id, get_db, get_writer, require_fetch_enabled, require_write_access
 
 router = APIRouter(prefix="/api")
 
@@ -92,6 +95,50 @@ def bulk_sponsorship(body: schemas.BulkSponsorship, filters: JobFilters = Depend
     return schemas.Saved(saved=db.bulk_set_sponsorship(job_ids(db, **filters.kwargs), body.value))
 
 
+# ---- outreach drafts (a LinkedIn note or an email for one job; nothing is sent from here) ------------------
+
+@router.get("/jobs/{job_id}/draft", response_model=Optional[schemas.OutreachDraft],
+            dependencies=[Depends(require_write_access)])
+def latest_draft(job_id: str, kind: Literal["linkedin", "email"], db: DB = Depends(get_db),
+                 profile_id: str = Depends(active_profile_id)):
+    """The last draft of this kind for the job, or null. Locked like writes: a draft carries details of your resume."""
+    return db.latest_draft(profile_id or "me", job_id, kind)
+
+
+@router.post("/jobs/{job_id}/draft", response_model=schemas.OutreachDraft, dependencies=[Depends(require_write_access)])
+def make_draft(job_id: str, body: schemas.DraftRequest, db: DB = Depends(get_db), writer=Depends(get_writer)):
+    """Write a new draft from your resume and the job description (one LLM request, two if the first breaks a rule)."""
+    rows = db.query("SELECT id, title, company, location, description FROM jobs WHERE id = :i", i=job_id)
+    if not rows:
+        raise HTTPException(status_code=404, detail="No such job.")
+    profile = load_active_profile(db, cli.ROOT)
+    if profile is None:
+        raise HTTPException(status_code=409, detail="Set up your profile first: upload your resume on the Profile page.")
+    # the resume: sent by the browser that keeps it, else the one stored on the server (the owner's)
+    resume_text = body.resume_text.strip() or db.resume_text(profile.resume_id)
+    if not resume_text.strip():
+        raise HTTPException(status_code=409, detail="Drafts are written from your resume: upload it on the Profile "
+                                                    "page and save, then try again.")
+    if body.llm is not None:  # their own key, for this request only
+        try:
+            writer = make_writer(LLMChoice(**body.llm.model_dump()))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Check your AI settings: {exc}.") from None
+    if writer is None:
+        raise HTTPException(status_code=503, detail="Drafting needs an LLM: add your own API key under AI for drafts "
+                                                    "on the Profile page.")
+    try:
+        draft = write_draft(writer, body.kind, dict(rows[0]), profile, resume_text, body.recipient_name,
+                            body.recipient_role, body.context)
+    except LLMUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"The model isn't answering right now ({exc}). Try again later.") from None
+    except (DraftError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=f"Couldn't write a usable draft: {exc}") from None
+    return db.save_draft(profile.id, job_id, body.kind, draft.body, draft.subject, body.recipient_name,
+                         body.recipient_role, body.context, getattr(writer, "model", ""),
+                         datetime.now(timezone.utc).isoformat())
+
+
 # ---- profile (what "Best match" ranks against) -----------------------------------------------------------
 
 def _profile_state(db: DB) -> schemas.ProfileState:
@@ -134,9 +181,42 @@ async def read_resume(request: Request, filename: str = Query("", max_length=500
     digest = hashlib.sha256(data).hexdigest()
     earlier = next((u for u in db.resume_uploads(owner, limit=200) if u["sha256"] == digest), None)
     upload = db.add_resume_upload(owner, _clean_filename(filename), len(data), pages, digest, len(draft["skills"]),
-                                  int(draft["years_experience"]), datetime.now(timezone.utc).isoformat())
+                                  int(draft["years_experience"]), datetime.now(timezone.utc).isoformat(),
+                                  resume_text=text if settings.resume_text_on_server else "")
     draft["resume_id"] = upload["id"]
-    return schemas.ResumeDraft(profile=schemas.Profile(**draft), resume=upload, same_file_as=earlier)
+    in_browser = not settings.resume_text_on_server
+    return schemas.ResumeDraft(profile=schemas.Profile(**draft), resume=upload, same_file_as=earlier,
+                               resume_text=text if in_browser else None,
+                               resume_sections=resume_sections(text) if in_browser else None)
+
+
+@router.get("/resumes/{upload_id}/sections", response_model=schemas.ResumeSections,
+            dependencies=[Depends(require_write_access)])
+def get_resume_sections(upload_id: int, db: DB = Depends(get_db)):
+    """The stored resume text as sections, to review and edit. Locked: it is the person's resume."""
+    if db.resume_upload(upload_id) is None:
+        raise HTTPException(status_code=404, detail="No such resume upload.")
+    text = db.resume_text(upload_id)
+    if not text.strip():
+        raise HTTPException(status_code=404, detail="This resume's text isn't kept on the server (it stays in your browser).")
+    return schemas.ResumeSections(sections=resume_sections(text))
+
+
+@router.put("/resumes/{upload_id}/sections", response_model=schemas.ResumeSections,
+            dependencies=[Depends(require_write_access)])
+def save_resume_sections(upload_id: int, body: schemas.ResumeSections, db: DB = Depends(get_db)):
+    """Save the reviewed text; drafts are written from it from now on."""
+    if db.resume_upload(upload_id) is None:
+        raise HTTPException(status_code=404, detail="No such resume upload.")
+    if not settings.resume_text_on_server:
+        raise HTTPException(status_code=409, detail="Resume text isn't kept on this server; it is saved in your browser.")
+    text = join_sections([s.model_dump() for s in body.sections])
+    if not text.strip():
+        raise HTTPException(status_code=422, detail="The resume text is empty.")
+    if len(text) > 40000:
+        raise HTTPException(status_code=422, detail="The resume text is too long (40,000 characters at most).")
+    db.set_resume_text(upload_id, text)
+    return schemas.ResumeSections(sections=resume_sections(text))
 
 
 @router.put("/profile", response_model=schemas.ProfileSaved, dependencies=[Depends(require_write_access)])

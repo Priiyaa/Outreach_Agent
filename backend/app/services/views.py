@@ -40,6 +40,8 @@ _SELECT = (
     "m.score AS match_score, COALESCE(m.reasons, '') AS match_reasons, "
     "CASE WHEN EXISTS (SELECT 1 FROM watched_companies w WHERE w.company_key = jobs.company_key) "
     "THEN 1 ELSE 0 END AS watched, "
+    "(SELECT COUNT(*) FROM jobs o WHERE o.company_key = jobs.company_key AND o.status = 'applied' "
+    "AND o.id != jobs.id) AS applied_elsewhere, "
     "COALESCE((SELECT t.detail FROM company_tags t WHERE t.company_key = jobs.company_key AND t.tag = 'yc'), '') "
     "AS yc_batch, "
     "(SELECT l.label FROM match_labels l WHERE l.job_id = jobs.id AND l.profile = :profile) AS match_label, "
@@ -63,6 +65,7 @@ def _build_where(
     min_score: int = 0,
     watched_only: bool = False,
     yc_only: bool = False,
+    company_key: str = "",
     **multi: list[str] | None,
 ) -> tuple[str, dict]:
     """The WHERE clause and its parameters for a set of filters. Any MULTI_FILTERS name may be passed as a list
@@ -103,6 +106,9 @@ def _build_where(
         where.append("jobs.company_key IN (SELECT company_key FROM company_tags WHERE tag = 'yc')")
     if watched_only:
         where.append("jobs.company_key IN (SELECT company_key FROM watched_companies)")
+    if company_key:
+        where.append("jobs.company_key = :company_key")
+        params["company_key"] = company_key
     if since_days is not None:
         # by the date the company posted it (first_seen when the source gives none); compared as YYYY-MM-DD
         params["cutoff"] = ((now or datetime.now(timezone.utc)) - timedelta(days=since_days)).date().isoformat()

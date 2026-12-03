@@ -23,6 +23,7 @@ class Job(BaseModel):
     match_score: Optional[int] = None  # 0-100 fit with the profile; None = not a fit (or no profile yet)
     match_reasons: str = ""
     watched: bool = False  # a company you applied to (its board keeps being checked)
+    applied_elsewhere: int = 0  # how many OTHER roles at this company you marked Applied
     yc_batch: str = ""  # e.g. "W24" for a Y Combinator company
     match_label: Optional[str] = None  # your verdict on the match: "good", "bad" or none
     also_in: str = ""  # the same role's other cities, "; "-separated (their own rows are folded into this one)
@@ -103,10 +104,23 @@ class ResumeUpload(BaseModel):
     uploaded_at: str
 
 
+class ResumeSection(BaseModel):
+    title: str = Field("", max_length=80)
+    text: str = Field("", max_length=20000)
+
+
+class ResumeSections(BaseModel):
+    """The resume's text, split into its sections, as reviewed and edited by the person. Drafts use only this."""
+
+    sections: List[ResumeSection] = Field(default_factory=list, max_length=30)
+
+
 class ResumeDraft(BaseModel):
     profile: Profile  # the draft to review; profile.resume_id points at the upload
     resume: ResumeUpload
     same_file_as: Optional[ResumeUpload] = None  # an earlier upload of exactly this file, if any
+    resume_text: Optional[str] = None  # only when the server doesn't keep it: the browser stores it for drafting
+    resume_sections: Optional[List[ResumeSection]] = None  # the same text split into sections, to review and edit
 
 
 class ProfileState(BaseModel):
@@ -143,6 +157,7 @@ class WatchedCompany(BaseModel):
     added_at: str
     open_matches: int  # open jobs there that fit your profile
     fresh_matches: int  # of those, posted this week and not acted on yet
+    recent_matches: int = 0  # of those, posted this week in any status (new, saved, applied, skipped)
     fresh_jobs: List[FreshJob] = []  # those postings, best match first (up to 10)
 
 
@@ -153,3 +168,35 @@ class MatchLabel(BaseModel):
 class LabelCounts(BaseModel):
     good: int
     bad: int
+
+
+class LLMChoice(BaseModel):
+    """Someone's own LLM, for one draft. The key is used for this request only: never stored or logged."""
+
+    provider: Literal["gemini", "openai", "anthropic", "openai_compatible"]
+    api_key: str = Field(..., min_length=8, max_length=400)
+    model: str = Field("", max_length=100)  # "" = the provider's default (Gemini and Anthropic)
+    base_url: str = Field("", max_length=300)  # OpenAI-compatible services only; must be public https
+
+
+class DraftRequest(BaseModel):
+    kind: Literal["linkedin", "email"]
+    llm: Optional[LLMChoice] = None  # someone's own key; None = this board's own (the owner's)
+    resume_text: str = Field("", max_length=40000)  # a resume kept in the person's browser; "" = the stored one
+    recipient_name: str = Field("", max_length=80)
+    recipient_role: Literal["", "recruiter", "hiring_manager", "engineer", "alum"] = ""
+    context: str = Field("", max_length=300)  # something to mention, e.g. "we met at the career fair"
+
+
+class OutreachDraft(BaseModel):
+    """A drafted LinkedIn note or email. Nothing is sent by the app."""
+
+    id: int
+    job_id: str
+    kind: str
+    subject: str  # "" for a LinkedIn note
+    body: str
+    recipient_name: str
+    recipient_role: str
+    context: str
+    created_at: str

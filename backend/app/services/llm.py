@@ -170,12 +170,13 @@ class GeminiClassifier:
 
     batch_size = BATCH_SIZE
 
-    def _generate(self, prompt: str) -> str:
-        """The model's text reply. LLMUnavailable stops the run; ValueError skips just this request."""
+    def _generate(self, prompt: str, temperature: float = 0.0) -> str:
+        """The model's text reply. LLMUnavailable stops the run; ValueError skips just this request.
+        Classification uses temperature 0 (the same answer every time); drafting asks for some variety."""
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         body = {
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
+            "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"},
         }
         try:
             resp = self._post(url, body)

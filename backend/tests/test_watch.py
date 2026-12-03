@@ -96,3 +96,29 @@ def test_api_filter_flag_and_unwatch(tmp_path):
     finally:
         app.dependency_overrides.clear()
     assert query_jobs(db, watched_only=True) == []
+
+
+def test_board_counts_the_other_roles_you_applied_to_at_the_company(tmp_path):
+    db = make(tmp_path)
+    apply_job_edits(db, {ids(db)["Software Engineer@Zed"]: {"status": "applied"}})
+    rows = {r["title"]: r for r in query_jobs(db, cs_related_only=False) if r["company"] == "Zed"}
+    assert rows["Backend Engineer"]["applied_elsewhere"] == 1  # you applied to a different Zed role, not this one
+    assert rows["Software Engineer"]["applied_elsewhere"] == 0  # the applied one doesn't count itself
+
+
+def test_a_companys_roles_this_week_stay_listed_after_you_act_on_them(tmp_path):
+    db = make(tmp_path)
+    jobs = ids(db)
+    apply_job_edits(db, {jobs["Software Engineer@Zed"]: {"status": "applied"}})
+    db.record_board("greenhouse", "zed", [
+        Job(source="greenhouse", board="zed", company="Zed", ext_id="3", title="ML Engineer",
+            url="https://boards.greenhouse.io/zed/jobs/3", location="Chicago, IL", posted_at="2026-11-16")],
+        "2026-11-18T00:00:00+00:00", seen=[])
+    classify_all(db, {}, tmp_path)
+    score_all(db, Profile(id="me", skills={"python": 3}, role_weights={"software": 1.0, "ml": 1.0}), NOW)
+    ml = next(r["id"] for r in db.query("SELECT id FROM jobs WHERE title = 'ML Engineer'"))
+    apply_job_edits(db, {ml: {"status": "skipped"}})
+    (zed,) = watched_summary(db, "me", NOW)
+    assert zed["fresh_matches"] == 0 and zed["recent_matches"] == 2  # skipped and applied still count this week
+    rows = query_jobs(db, company_key="zed", profile="me", cs_related_only=False)
+    assert {r["company"] for r in rows} == {"Zed"} and len(rows) == 3  # the company filter keeps only Zed
