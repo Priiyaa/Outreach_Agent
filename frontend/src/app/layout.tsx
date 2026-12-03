@@ -1,3 +1,4 @@
+import { Analytics } from "@vercel/analytics/next";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import FetchControl from "@/components/FetchControl";
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </header>
           <main className="mx-auto max-w-[1500px] px-4 py-6">{children}</main>
         </Providers>
+        <Analytics />
       </body>
     </html>
   );
