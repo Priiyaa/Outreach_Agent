@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     smtp_password: Optional[str] = None
     digest_from: str = ""  # the sender address; defaults to SMTP_USER
     board_url: str = ""
+    # Keep a free Render server from sleeping: after this many minutes without a request, the API calls its own
+    # public address. Render sets RENDER_EXTERNAL_URL itself, so this is on there and off everywhere else.
+    # 0 turns it off.
+    keep_awake_minutes: int = 10
+    render_external_url: str = ""
     # Origins allowed to call the API from a browser (the React app). Any of these forms works in the env var:
     #   https://app.vercel.app    https://a.vercel.app,https://b.com    ["https://a.vercel.app","https://b.com"]
     # Kept as text and parsed below, because a list-typed setting only accepts JSON and fails the whole start-up.

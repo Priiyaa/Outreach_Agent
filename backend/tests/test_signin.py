@@ -60,7 +60,8 @@ def client(tmp_path, monkeypatch):
 def test_tokens_are_checked(client):
     api, _ = client
     assert api.get("/api/me", headers=ALEX).json() == {"signed_in": True, "email": "alex@example.com",
-                                                       "is_owner": False, "auth_mode": "neon"}
+                                                       "is_owner": False, "auth_mode": "neon",
+                                                       "board_drafts": False}
     assert api.get("/api/me", headers=OWNER).json()["is_owner"]  # OWNER_EMAIL, compared without case
     for bad in (as_("x", "x@example.com", key=OTHER_KEY), as_("x", "x@example.com", expires_in=-60),
                 {"Authorization": "Bearer not-a-token"}, {}):

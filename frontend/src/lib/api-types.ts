@@ -50,7 +50,8 @@ export interface paths {
         };
         /**
          * Who Am I
-         * @description Who the board thinks you are: signed in or not, and whether you own the board.
+         * @description Who the board thinks you are: signed in or not, whether you own the board, and whether your drafts can use the
+         *     board's own LLM key.
          */
         get: operations["who_am_i_api_me_get"];
         put?: never;
@@ -648,6 +649,11 @@ export interface components {
              * @default single
              */
             auth_mode: string;
+            /**
+             * Board Drafts
+             * @default false
+             */
+            board_drafts: boolean;
         };
         /** Meta */
         Meta: {

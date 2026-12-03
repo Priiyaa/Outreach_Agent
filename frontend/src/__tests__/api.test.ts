@@ -25,7 +25,7 @@ describe("api client", () => {
     const fetchMock = reply(200, { saved: 1 });
     vi.stubGlobal("fetch", fetchMock);
     await expect(api.editJobs({ j1: { status: "applied" } })).resolves.toEqual({ saved: 1 });
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = fetchMock.mock.calls.find(([u]) => !String(u).endsWith("/api/meta"))!;
     expect(url).toMatch(/\/api\/jobs$/);
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(init.body)).toEqual({ j1: { status: "applied" } });

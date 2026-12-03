@@ -37,7 +37,23 @@ export class ApiError extends Error {
   }
 }
 
+let authMode: Promise<void> | null = null;
+
+/** Learn once whether the API uses sign-in, before any other call. Without this, calls made while /api/meta is still
+ * on its way (slow while Render wakes up) went out without the sign-in token and got the signed-out board: your
+ * scores and statuses vanished until the next refresh. */
+function knowAuthMode(): Promise<void> {
+  authMode ??= api.meta().then(
+    () => undefined,
+    () => {
+      authMode = null; // try again with the next call
+    },
+  );
+  return authMode;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (path !== "/api/meta") await knowAuthMode();
   // signed in: your short-lived sign-in token; a one-person board: its access code, once unlocked
   const bearer = signInEnabled() ? await apiToken() : getAccessCode();
   const res = await fetch(`${API_URL}${path}`, {

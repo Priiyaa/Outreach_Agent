@@ -16,8 +16,9 @@ const PROVIDERS: { value: Provider; label: string; model: string }[] = [
 
 const field = "w-full rounded-md border border-zinc-300 bg-transparent px-3 py-1.5 text-sm dark:border-zinc-700";
 
-/** Your own LLM key for writing drafts, kept in this browser only. */
-export default function AISettingsCard() {
+/** Your own LLM key for writing drafts, kept in this browser only. `boardKey` is for the board's owner: "ready" when
+ * the server has its Gemini key (no key needed here), "missing" when it doesn't; "none" for everyone else. */
+export default function AISettingsCard({ boardKey = "none" }: { boardKey?: "ready" | "missing" | "none" }) {
   const savedRaw = useSyncExternalStore(subscribeStore, llmSnapshot, () => null);
   const resumeRaw = useSyncExternalStore(subscribeStore, resumeSnapshot, () => null);
   const saved = parseLLM(savedRaw);
@@ -61,6 +62,17 @@ export default function AISettingsCard() {
           Use your own LLM to write LinkedIn notes and emails. Your key stays in this browser: it is sent only with a draft
           request and never stored on the server.
         </p>
+        {boardKey === "ready" && (
+          <p className="mt-2 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+            You own this board: drafts use its Gemini key from the server, so you don&apos;t need to enter one.
+          </p>
+        )}
+        {boardKey === "missing" && (
+          <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            You own this board, but the server has no Gemini key yet. Add GEMINI_API_KEY to the API&apos;s settings on
+            Render (Environment), or enter a key below.
+          </p>
+        )}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm">

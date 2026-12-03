@@ -105,6 +105,7 @@ export default function ProfileView() {
 function YourProfile() {
   const queryClient = useQueryClient();
   const state = useQuery({ queryKey: ["profile"], queryFn: api.profile });
+  const me = useQuery({ queryKey: ["me", "profile"], queryFn: api.me });
   const [draft, setDraft] = useState<Profile | null>(null);
   const [draftResume, setDraftResume] = useState<ResumeUpload | null>(null);
   const [locations, setLocations] = useState<string | null>(null);
@@ -487,7 +488,9 @@ function YourProfile() {
         )}
       </Section>
 
-      <AISettingsCard />
+      <AISettingsCard
+        boardKey={!me.data?.is_owner ? "none" : me.data.board_drafts ? "ready" : "missing"}
+      />
 
       <DigestCard />
 

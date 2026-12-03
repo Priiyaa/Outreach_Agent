@@ -60,10 +60,12 @@ def meta():
 
 
 @router.get("/me", response_model=schemas.Me)
-def who_am_i(identity: Optional[Identity] = Depends(current_identity)):
-    """Who the board thinks you are: signed in or not, and whether you own the board."""
-    return schemas.Me(signed_in=identity is not None, email=identity.email if identity else "",
-                      is_owner=bool(identity and identity.is_owner), auth_mode=auth_mode())
+def who_am_i(identity: Optional[Identity] = Depends(current_identity), writer=Depends(get_writer)):
+    """Who the board thinks you are: signed in or not, whether you own the board, and whether your drafts can use the
+    board's own LLM key."""
+    owner = bool(identity and identity.is_owner)
+    return schemas.Me(signed_in=identity is not None, email=identity.email if identity else "", is_owner=owner,
+                      auth_mode=auth_mode(), board_drafts=owner and writer is not None)
 
 
 def viewer(identity: Optional[Identity] = Depends(current_identity)) -> Identity:
@@ -148,6 +150,7 @@ def make_draft(job_id: str, body: schemas.DraftRequest, db: DB = Depends(get_db)
     if not resume_text.strip():
         raise HTTPException(status_code=409, detail="Drafts are written from your resume: upload it on the Profile "
                                                     "page and save, then try again.")
+    board_key = writer is not None
     if not person.is_owner:
         writer = None  # the board's own key is the owner's; everyone else brings theirs
     if body.llm is not None:  # their own key, for this request only
@@ -155,6 +158,10 @@ def make_draft(job_id: str, body: schemas.DraftRequest, db: DB = Depends(get_db)
             writer = make_writer(LLMChoice(**body.llm.model_dump()))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=f"Check your AI settings: {exc}.") from None
+    if writer is None and person.is_owner and not board_key:
+        raise HTTPException(status_code=503, detail="The board's Gemini key isn't set on the server: add GEMINI_API_KEY "
+                                                    "to the API's settings (Render, Environment), or use your own key "
+                                                    "under AI for drafts on the Profile page.")
     if writer is None:
         raise HTTPException(status_code=503, detail="Drafting needs an LLM: add your own API key under AI for drafts "
                                                     "on the Profile page.")

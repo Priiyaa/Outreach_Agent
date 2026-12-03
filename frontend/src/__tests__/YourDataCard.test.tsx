@@ -15,7 +15,7 @@ it("says what is kept and deletes it all after a confirmation on the page", asyn
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
-      calls.push({ url, method: init?.method });
+      if (!url.endsWith("/api/meta")) calls.push({ url, method: init?.method }); // the one-time sign-in mode check
       return { ok: true, status: 200, json: async () => ({ deleted: 12, tables: { user_job_state: 9 } }) };
     }),
   );

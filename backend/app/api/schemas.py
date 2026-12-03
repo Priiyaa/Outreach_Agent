@@ -72,6 +72,7 @@ class Me(BaseModel):
     email: str = ""
     is_owner: bool = False
     auth_mode: str = "single"
+    board_drafts: bool = False  # drafts can use the board's own LLM key (the owner's, when GEMINI_API_KEY is set)
 
 
 class Deleted(BaseModel):

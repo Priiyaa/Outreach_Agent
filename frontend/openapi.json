@@ -43,7 +43,7 @@
     "/api/me": {
       "get": {
         "summary": "Who Am I",
-        "description": "Who the board thinks you are: signed in or not, and whether you own the board.",
+        "description": "Who the board thinks you are: signed in or not, whether you own the board, and whether your drafts can use the\nboard's own LLM key.",
         "operationId": "who_am_i_api_me_get",
         "parameters": [
           {
@@ -2370,6 +2370,11 @@
             "type": "string",
             "title": "Auth Mode",
             "default": "single"
+          },
+          "board_drafts": {
+            "type": "boolean",
+            "title": "Board Drafts",
+            "default": false
           }
         },
         "type": "object",
