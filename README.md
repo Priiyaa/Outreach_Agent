@@ -1,40 +1,82 @@
-# outreach-agent
+# Outreach Agent
 
-A personalized job board for international students looking for early-career tech roles in the USA. It pulls
-every open posting from company career boards (Greenhouse, Lever, Ashby, Workday) and curated GitHub lists (Simplify,
-Jobright), reads each one, and keeps the real tech roles, labelled by experience level and visa sponsorship,
-and ranks them against your resume.
+A job board for international students looking for early-career tech roles in the US. Every day it reads about 200,000
+postings straight from ~1,450 company career sites, keeps the fresh US tech roles, labels each one (experience level,
+visa sponsorship, real tech role or not), and ranks them against your resume, with the reasons shown. You track what
+you apply to, and it drafts a LinkedIn note or email for any job, from your resume.
 
-**Status:** Phase 1 in progress. Backend, LLM classifier stage (off until you add a free API key) and React frontend are built; deployment config is ready (see DEPLOY.md); it needs your accounts.
+**Live:** https://outreach-agent-puce.vercel.app
 
-## Project layout
+![CI](https://github.com/Priiyaa/Outreach_Agent/actions/workflows/ci.yml/badge.svg)
 
+## What it does
+
+| Without signing in | Signed in |
+|---|---|
+| Browse US tech jobs posted in the last 7 days, newest first | Matches ranked 0-100 against your resume, with reasons ("you have 10 of 16 skills it names", "sponsors visas") |
+| Search and filter by title, company, location, experience, sponsorship, YC startups | Jobs you can't realistically get are hidden: too senior (including company level numbers such as "Engineer 5"), no visa sponsorship, a spoken language you don't list |
+| Download the list as CSV | Your own tracking: saved / applied / skipped, notes, your sponsorship answers |
+| | Companies you applied to are checked on every fetch; their new roles are listed with full tracking |
+| | Draft a LinkedIn note (300 characters) or an email for any job, from your resume; open it in Gmail and send it yourself |
+| | Upload a resume (the PDF is never stored); review and edit the text drafts are written from |
+| | Bring your own LLM key for drafts (Gemini, Claude, OpenAI or any OpenAI-compatible service), kept in your browser |
+| | An optional daily email of new strong matches, to your own address |
+| | See what is stored about you, and delete it all |
+
+Nothing is ever sent on your behalf: drafts are copied or opened in your mail app, and there is no LinkedIn automation.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[~1,450 company boards<br/>Greenhouse, Lever, Ashby, Workday,<br/>SmartRecruiters, Workable + YC startups<br/>and curated new-grad lists] --> B[Keep fresh US tech roles<br/>7-day window]
+    B --> C[Label each job<br/>rules first, Gemini for the unclear ones]
+    C --> D[Group the same role<br/>posted in several cities]
+    D --> E[Rank against each<br/>person's profile]
+    E --> F[(Neon Postgres)]
+    F --> G[FastAPI on Render]
+    G --> H[Next.js board on Vercel]
+    I[GitHub Actions<br/>twice a day] --> A
 ```
-outreach-agent/
-├── backend/                  Python API + data pipeline
-│   ├── app/
-│   │   ├── main.py           FastAPI app (CORS, routers)
-│   │   ├── cli.py            command line: fetch, classify, check, discover, export, stats
-│   │   ├── domain.py         Job dataclass shared by sources and the database
-│   │   ├── api/              HTTP layer: routes.py, schemas.py (the contract), deps.py
-│   │   ├── core/config.py    environment settings (DATABASE_URL, CORS origins)
-│   │   ├── db/               models.py (tables), repository.py (all SQL), session.py (which DB to open)
-│   │   ├── services/         classify.py (labels), views.py (queries and edits), fetch_runner.py, ats_urls.py
-│   │   └── sources/          one adapter per job source
-│   ├── alembic/              database migrations
-│   ├── config/               yaml: fetch targets, tuning, your match profile
-│   ├── tests/                pytest, no internet needed
-│   └── Dockerfile
-├── frontend/                 Next.js + TypeScript + Tailwind app (see frontend/README.md)
-├── legacy/                   Superseded Streamlit app and Flask prototype, kept for reference
-├── docker-compose.yml        API + Postgres for local development
-├── render.yaml               Render blueprint for the API
-├── DEPLOY.md                 step-by-step deployment (free tiers)
-└── .github/workflows/ci.yml  lint, tests, migration check
-```
 
-Layers only depend downward: `api` -> `services` -> `db`. `services` never imports `api`, so the same logic
-serves the HTTP API and the CLI.
+- **Sources:** company boards are read through their public JSON APIs, not by scraping pages. Workday's career sites
+  are read through the endpoint the page itself calls, filtered to the US; descriptions are fetched only for postings
+  recent enough to keep. Boards are found automatically from job links (`discover`) and from YC's company list
+  (`discover-yc`).
+- **Storage:** only fresh US tech roles are stored; untracked jobs are deleted after 7 days, so the database stays at
+  about 40 MB on Neon's free plan. Jobs anyone saved, applied to or labelled are kept.
+- **Labels:** regex rules settle experience level, sponsorship, US location and "is this a tech role" for most jobs,
+  free and explainably. Only the uncertain ones go to Gemini (free tier), 10 postings per request, cached by a hash of
+  the text so nothing is asked twice.
+- **Ranking:** eligibility rules first (seniority, years asked, sponsorship, language), then a 0-100 score from role
+  fit, skill overlap, seniority, sponsorship, freshness and location, with penalties for PhD requirements and skill
+  gaps. Every score carries its reasons. A `tune` command checks the ranking against your 👍/👎 labels with
+  cross-validation.
+- **Drafts:** one LLM request per draft, written only from facts in your resume, checked for placeholders, length
+  and stock phrases, and rewritten once if it breaks a rule.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy 2 with hand-written SQL, Alembic (13 migrations), pypdf |
+| Data | SQLite locally, Neon Postgres in production |
+| Sign-in | Neon Auth (Managed Better Auth); the API verifies its EdDSA tokens |
+| LLM | Gemini Flash-Lite for classification; drafts with Gemini or your own Claude/OpenAI key (Anthropic SDK for Claude) |
+| Frontend | Next.js 16, React 19, TypeScript, Tailwind, TanStack Query; API types generated from the OpenAPI spec |
+| Hosting | Vercel (board), Render (API, Docker), Neon (database), GitHub Actions (fetch twice a day, CI) |
+| Quality | pytest (215 tests, including a real Postgres in CI), Vitest (44), ruff, ESLint, TypeScript, migration check |
+
+## Privacy and security
+
+- **Kept on the server, visible only to you:** your profile (skills and preferences), a record of each resume upload
+  (file name, size, what was read), your tracking, labels, applied companies, saved drafts.
+- **Kept only in your browser:** your resume's text and your own LLM key. Both are sent with a draft request, used for
+  it, and never stored or logged on the server.
+- **Never kept:** the resume PDF.
+- **Delete my data** on the Profile page removes everything stored for you.
+- No secrets are in this repository; they live in each host's settings. User-supplied LLM addresses must be public
+  `https`, so a draft request can't reach the server's own network.
 
 ## Run it locally
 
@@ -42,84 +84,84 @@ serves the HTTP API and the CLI.
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements-dev.txt
 cd backend
-alembic upgrade head                 # create or upgrade the database (SQLite file by default)
-python -m app.cli fetch              # pull jobs, label and rank them (or use the board's Fetch button later)
+alembic upgrade head                 # create or upgrade the database (a SQLite file by default)
+python -m app.cli fetch              # download, label and rank jobs (15-35 minutes the first time)
 uvicorn app.main:app --port 8000     # API at http://localhost:8000, interactive docs at /docs
-python -m app.cli stats              # what is in the database
-pytest                               # tests
-ruff check .                         # lint
 ```
 
-Frontend (second terminal):
+Board, in a second terminal:
+
 ```bash
-cd frontend && npm install && npx next dev -p 3100   # http://localhost:3100, talks to the API on :8000
+cd frontend && npm install && npx next dev -p 3100   # http://localhost:3100
 ```
-Ports 3000 and 5000 are often taken on a Mac (5000 by AirPlay Receiver), hence 3100. If you use another port, add
-it to `CORS_ORIGINS` in `backend/.env`.
 
-With Docker (Postgres + API): `docker compose up --build`.
-
-## API
-
-| Method and path | What it does |
-| --- | --- |
-| `GET /api/jobs` | Filtered, paged jobs plus counts for every match. Filters: `experience`, `sponsorship`, `status`, `source` (repeatable), `cs_only`, `us_only`, `internships`, `closed`, `search`, `location`, `since_days`; paging: `limit` (max 500), `offset` |
-| `GET /api/jobs.csv` | Same filters, every match as CSV |
-| `PATCH /api/jobs` | Edit status, sponsorship and note for several jobs: `{job_id: {...}}` |
-| `POST /api/jobs/bulk-sponsorship` | Set Sponsors? on everything the filters match |
-| `POST` / `GET /api/fetch` | Start a background fetch; poll its status |
-| `GET /api/meta` | Allowed values for every dropdown, and whether editing is locked / fetch is enabled |
-| `GET /api/auth/check` | 200 if the access code is right (or none is needed) |
+Without sign-in settings the board runs as one person's board, with an optional access code (`WRITE_TOKEN`) for
+editing. Tests: `pytest` in `backend/` (set `TEST_DATABASE_URL` to include the Postgres tests), `npx vitest run` in
+`frontend/`.
 
 ## Configuration
 
-| Setting | Where | Default |
-| --- | --- | --- |
-| `DATABASE_URL` | env var or `backend/.env` | the SQLite file named by `db_path` in `config/config.yaml` |
-| `CORS_ORIGINS` | env var | `["http://localhost:3000"]` |
-| `WRITE_TOKEN` | env var | unset = anyone can edit; set = writes need `Authorization: Bearer <token>` |
-| `ALLOW_FETCH` | env var | `true`; set `false` where a schedule does the fetching |
-| fetch targets, LLM settings | `backend/config/*.yaml` | see the files |
+**API (Render or `backend/.env`)**
 
-## How labels are decided
+| Setting | What it does |
+|---|---|
+| `DATABASE_URL` | Postgres (`postgresql+psycopg2://...`); unset = local SQLite |
+| `CORS_ORIGINS` | The board's address, e.g. `https://your-board.vercel.app` (a plain URL, a comma list or JSON) |
+| `NEON_AUTH_JWKS_URL`, `OWNER_EMAIL` | Turn on sign-in; `OWNER_EMAIL`'s account owns the board's data and can fetch |
+| `WRITE_TOKEN` | Access code for editing on a one-person board (no sign-in) |
+| `ALLOW_FETCH` | `false` where the server sleeps; the scheduled job fetches instead |
+| `GITHUB_FETCH_TOKEN`, `GITHUB_REPO` | Optional: the board's Fetch button starts the GitHub Actions fetch |
+| `GEMINI_API_KEY` | Optional: the owner's drafts and the classifier's second opinion |
+| `RESUME_TEXT_ON_SERVER` | `true` (default): the owner's resume text is kept for drafts; everyone else's stays in their browser |
 
-- **CS role:** title and department match first, then technical work in the description (an action like
-  "build" with an object like "API"). Stored on each job when it is classified, so queries never re-read descriptions.
-- **Experience:** New grad = 0-3 years, Experienced = 3+. Title, then "N years" in the description, then new-grad
-  wording. "Unclear" means no signal; it is never guessed.
-- **Sponsorship:** per job. Unknown, or Yes/No when the posting says so. Once you set it, it is locked.
+**Board (Vercel):** `NEXT_PUBLIC_API_URL`, and for sign-in `NEON_AUTH_BASE_URL` and `NEON_AUTH_COOKIE_SECRET`.
 
-## The LLM stage (optional, off by default)
+**Scheduled fetch (GitHub repository secrets):** `DATABASE_URL`, optional `GEMINI_API_KEY`, and for the daily email
+`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `DIGEST_FROM`, `BOARD_URL`.
 
-The rules decide clear cases for free. The LLM re-reads only the uncertain ones: a role matched only by
-description wording, or a non-tech title whose description still has several technical terms. It only looks
-at US, non-internship jobs that are not clearly senior, which is about 9,600 jobs today. It can overturn the
-rules in either direction and records a role family (Software, ML/AI, Agentic AI, Research, Data,
-Infra/Security, Other tech, Not tech). Answers are cached by a hash of the posting text.
+Step by step: [DEPLOY.md](DEPLOY.md).
 
-```bash
-python -m app.cli llm-classify            # with no provider set: shows how many jobs it would send, sends nothing
+## Commands
+
+Run from `backend/` as `python -m app.cli <command>`.
+
+| Command | What it does |
+|---|---|
+| `fetch` | Download every board, keep fresh US tech roles, clean up, label, rank, then the Gemini check |
+| `classify [--all]` | Re-label stored jobs and re-rank |
+| `match --top N` | Re-rank every profile and print the top N |
+| `digest` | Send the daily email to everyone who turned it on (once a day each, never empty) |
+| `discover` | Add the company boards found in saved job links |
+| `discover-yc` | Find the job boards of hiring YC startups |
+| `tune [--apply]` | Check the ranking against your good/bad labels; suggest (or save) better weights |
+| `prune [--dry-run]` | Delete closed and old untracked jobs |
+| `check` | Test each board without saving anything |
+| `sample`, `eval` | Draw 200 jobs to hand-label, then measure the tech-role labels' precision and recall |
+| `copy-db --to URL` | Copy the local data into Postgres and verify the row counts |
+
+## Project layout
+
 ```
-To turn it on: set `llm.provider: gemini` in `backend/config/config.yaml`, put `GEMINI_API_KEY=...` in `backend/.env`
-(free key from Google AI Studio), and check `llm.model` is a current model name. `fetch` and `classify` then run
-the stage automatically, up to `llm.max_calls_per_run` calls each time.
-
-**Measure it** (this gives you a precision and recall number):
-```bash
-python -m app.cli sample --size 200       # writes data/eval/sample.csv
-# fill the human_label column: 1 = tech role, 0 = not
-python -m app.cli eval                    # scores the labels as sampled vs now
+backend/
+  app/api/        HTTP layer: routes, request/response schemas, sign-in (auth.py)
+  app/services/   classify, match, outreach drafts, resume, watch list, digest, storage, duplicates, tune
+  app/sources/    one adapter per job source
+  app/db/         tables (models.py) and all SQL (repository.py)
+  alembic/        database migrations
+  config/         fetch targets, company level ladders, classifier settings
+  tests/          pytest, no internet needed
+frontend/
+  src/app/        pages: jobs, applied companies, profile, sign-in; /api/auth proxy for Neon Auth
+  src/components/ job table, filters, outreach panel, profile cards
+  src/lib/        API client (types generated from the backend), sign-in, browser storage
+.github/workflows fetch.yml (twice a day), ci.yml (lint, tests with Postgres, migration check, build)
 ```
-Run `eval` once with the LLM off, then again after `llm-classify`, to show the improvement.
 
-## How it behaves
+Layers only depend downward (`api` to `services` to `db`), so the same logic serves the API and the command line.
 
-- Re-running `fetch` never duplicates rows (keyed on source, board, posting id).
-- A posting that disappears is marked closed, not deleted; it reopens if it returns.
-- Your status and sponsorship edits are never overwritten by a re-fetch.
-- One failing company or list is logged and skipped. An empty response never closes a board's jobs.
+## Limits and next steps
 
-## Changing the database schema
-
-Edit `backend/app/db/models.py`, then `alembic revision --autogenerate -m "what changed"` and
-`alembic upgrade head`. CI fails if the models and migrations disagree.
+- The tech-role labels are spot-checked, not yet measured against hand labels (`sample` / `eval` are ready).
+- Match weights are hand-set until there are enough good/bad labels for `tune`.
+- A full fetch takes 12-18 minutes on GitHub's runners; GitHub starts scheduled runs late.
+- Some career sites can't be read (company-hosted pages, YC's own job board).

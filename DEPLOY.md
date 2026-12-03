@@ -41,10 +41,9 @@ python -m app.cli copy-db --to "$DATABASE_URL"          # copies the local SQLit
 `copy-db` refuses a database that already has rows, so running it twice cannot duplicate anything.
 The copy takes seconds.
 
-**Size.** The free databases hold about 500 MB. Run `python -m app.cli trim --vacuum` locally before copying: it
-clears descriptions the board never needs (closed, non-US and non-tech jobs; saved and applied jobs keep theirs).
-That took the local file from 800 MB to 449 MB, and every fetch stores descriptions under the same rule, so the
-database stays small. Check the hosted size after the copy:
+**Size.** The free databases hold about 500 MB. Only fresh US tech roles are stored and untracked jobs are deleted
+after 7 days, so a full database stays around 40 MB. To slim an older local database before copying, run
+`python -m app.cli prune --full --vacuum`. Check the hosted size after the copy:
 ```sql
 SELECT pg_size_pretty(pg_database_size(current_database()));
 ```
@@ -74,7 +73,7 @@ The container runs `alembic upgrade head` on every start, so schema changes appl
 Repo **Settings > Secrets and variables > Actions**, add `DATABASE_URL` (the same string).
 Optionally `GEMINI_API_KEY` and `PROFILE_YAML` (same text as on Render). Each run re-ranks jobs
 for the profile saved on the board, or `PROFILE_YAML` when none is saved. Then **Actions > Daily fetch > Run workflow** to test it once.
-After that it runs every day at 12:00 UTC (edit the cron in `.github/workflows/fetch.yml`).
+After that it runs twice a day, at 11:17 and 23:17 UTC (edit the cron in `.github/workflows/fetch.yml`).
 
 ## 6. Check it works
 
@@ -82,11 +81,34 @@ After that it runs every day at 12:00 UTC (edit the cron in `.github/workflows/f
 - Click **Unlock editing**, enter your `WRITE_TOKEN`, change a status, press Save, reload: it stuck.
 - The Actions run is green and `python -m app.cli stats` in its log shows the job counts.
 
+## 7. Sign-in (optional)
+
+Without these settings the site is one person's board, with the access code (`WRITE_TOKEN`) for editing. With them,
+anyone can browse the last week's US tech jobs, and people who sign in get their own profile, tracking and drafts.
+
+1. In the Neon console, the project's **Auth** page (or `neon.ts` with `auth: true` and `neon deploy`) gives the Auth
+   URL and JWKS URL. Allow the board's address: `npx neon@latest neon-auth domain add https://<your-project>.vercel.app`.
+2. **Render:** `NEON_AUTH_JWKS_URL` (the JWKS URL) and `OWNER_EMAIL` (the email you will sign in with; that account
+   keeps the board's existing data and is the only one that can fetch).
+3. **Vercel:** `NEON_AUTH_BASE_URL` (the Auth URL), `NEON_AUTH_COOKIE_SECRET` (`openssl rand -base64 32`), optionally
+   `NEXT_PUBLIC_SIGN_IN=true`. Redeploy. The board also switches to sign-in on its own when the API is in sign-in mode.
+4. Open the site, **Sign in**, create your account with `OWNER_EMAIL`.
+
+Google sign-in uses Neon's shared development credentials until you add your own Google OAuth app in Neon Auth.
+
+## 8. Optional extras
+
+- **Fetch button on the live site:** on Render, `GITHUB_FETCH_TOKEN` (a fine-grained token for this repository only,
+  with "Actions: read and write") and `GITHUB_REPO` (`owner/name`). The button then starts the GitHub Actions fetch.
+- **Daily email of new matches:** GitHub repository secrets `SMTP_HOST` (e.g. `smtp.gmail.com`), `SMTP_USER`,
+  `SMTP_PASSWORD` (a Gmail app password), optional `DIGEST_FROM`, and `BOARD_URL`. People turn it on from their
+  Profile page; it is sent after the morning fetch, once a day, never empty.
+- **Drafting with the board's own key:** `GEMINI_API_KEY` on Render (the owner's drafts; everyone else brings a key).
+
 ## Known limits
 
-- **One shared dataset.** Statuses and sponsorship edits are stored on the job, so everyone using the site sees the same ones.
-  Per-person tracking needs user accounts (a later step).
-- **The access code is not real login.** It keeps strangers from editing; it does not tell users apart.
+- **Without sign-in, one shared board.** Everyone with the access code edits the same tracking; turn on sign-in (step 7)
+  for per-person data.
 - **Cold starts.** Render's free API sleeps when idle.
 - **One match profile.** "Best match" ranks jobs for a single profile (set on the Profile page). Scores for several
   people need user accounts; the `job_matches` table is already keyed by profile. Saving re-ranks every job in about
