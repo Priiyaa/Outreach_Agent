@@ -5,17 +5,34 @@ import type { Job, Meta } from "@/lib/api";
 
 const meta: Meta = {
   writes_locked: false,
-  fetch_enabled: true, fetch_mode: "local", auth_mode: "single",
+  fetch_enabled: true,
+  fetch_mode: "local",
+  auth_mode: "single",
   experience: ["New grad", "Experienced", "Unclear"],
   sponsorship: ["Yes", "No", "Unknown"],
   status: { new: "New", saved: "Saved", applied: "Applied", skipped: "Skipped" },
 };
 
 const job: Job = {
-  id: "j1", company: "Acme", title: "Software Engineer, New Grad", location: "Chicago, IL",
-  cs_role_evidence: "title: Software", role_family: "", experience: "New grad",
-  sponsorship: "Unknown", sponsorship_note: "", status: "new", url: "https://example.com/1",
-  first_seen: "2026-10-15T18:34:49+00:00", match_score: null, match_reasons: "", watched: false, yc_batch: "", match_label: null, also_in: "", applied_elsewhere: 0,
+  id: "j1",
+  company: "Acme",
+  title: "Software Engineer, New Grad",
+  location: "Chicago, IL",
+  cs_role_evidence: "title: Software",
+  role_family: "",
+  experience: "New grad",
+  sponsorship: "Unknown",
+  sponsorship_note: "",
+  status: "new",
+  url: "https://example.com/1",
+  first_seen: "2026-10-15T18:34:49+00:00",
+  match_score: null,
+  match_reasons: "",
+  watched: false,
+  yc_batch: "",
+  match_label: null,
+  also_in: "",
+  applied_elsewhere: 0,
 };
 
 describe("JobsTable", () => {
@@ -29,17 +46,39 @@ describe("JobsTable", () => {
   });
 
   it("shows a role posted in other cities as one row with a count", () => {
-    render(<JobsTable rows={[{ ...job, also_in: "Austin, TX; Seattle, WA" }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />);
+    render(
+      <JobsTable
+        rows={[{ ...job, also_in: "Austin, TX; Seattle, WA" }]}
+        meta={meta}
+        edits={{}}
+        onSave={() => {}}
+        onDraft={() => {}}
+      />,
+    );
     expect(screen.getByText("+2 more locations")).toHaveAttribute("title", "Same role, also posted in: Austin, TX; Seattle, WA");
   });
 
   it("says when you applied to a different role at the company, not this one", () => {
     const { rerender } = render(
-      <JobsTable rows={[{ ...job, watched: true, applied_elsewhere: 1 }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />,
+      <JobsTable
+        rows={[{ ...job, watched: true, applied_elsewhere: 1 }]}
+        meta={meta}
+        edits={{}}
+        onSave={() => {}}
+        onDraft={() => {}}
+      />,
     );
     expect(screen.getByText("You applied to 1 other role here")).toBeInTheDocument();
     expect(screen.queryByText(/Applied here/)).toBeNull();
-    rerender(<JobsTable rows={[{ ...job, watched: true, applied_elsewhere: 1, status: "applied" }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />);
+    rerender(
+      <JobsTable
+        rows={[{ ...job, watched: true, applied_elsewhere: 1, status: "applied" }]}
+        meta={meta}
+        edits={{}}
+        onSave={() => {}}
+        onDraft={() => {}}
+      />,
+    );
     expect(screen.queryByText(/other role/)).toBeNull(); // this one is applied: the status says so
   });
 
@@ -72,13 +111,17 @@ describe("JobsTable", () => {
   });
 
   it("shows the posting date, with the date the tracker first saw it on hover", () => {
-    render(<JobsTable rows={[{ ...job, posted_at: "2026-09-02" }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />);
+    render(
+      <JobsTable rows={[{ ...job, posted_at: "2026-09-02" }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />,
+    );
     expect(screen.getByText("2026-09-02")).toHaveAttribute("title", "Tracker first saw it on 2026-10-15");
   });
 
   it("colours rows by status: applied green, skipped yellow, saved blue", () => {
     const rows = ["applied", "skipped", "saved", "new"].map((status, i) => ({ ...job, id: `s${i}`, status }));
-    const { container } = render(<JobsTable rows={rows} meta={meta} edits={{ s3: { status: "applied" } }} onSave={() => {}} onDraft={() => {}} />);
+    const { container } = render(
+      <JobsTable rows={rows} meta={meta} edits={{ s3: { status: "applied" } }} onSave={() => {}} onDraft={() => {}} />,
+    );
     const cls = (status: string) => [...container.querySelectorAll(`tr[data-status="${status}"]`)].map((r) => r.className);
     expect(cls("applied")).toEqual([expect.stringContaining("bg-green-50"), expect.stringContaining("bg-green-50")]); // s3's pending edit counts
     expect(cls("skipped")[0]).toContain("bg-yellow-50");
@@ -92,14 +135,19 @@ describe("JobsTable", () => {
     await userEvent.type(screen.getByLabelText(/Sponsorship note for/), "E");
     expect(onDraft).toHaveBeenCalledWith("j1", { sponsorship_note: "E" });
     expect(onSave).not.toHaveBeenCalled();
-    rerender(<JobsTable rows={[job]} meta={meta} edits={{ j1: { sponsorship_note: "E-Verify" } }} onSave={onSave} onDraft={onDraft} />);
+    rerender(
+      <JobsTable rows={[job]} meta={meta} edits={{ j1: { sponsorship_note: "E-Verify" } }} onSave={onSave} onDraft={onDraft} />,
+    );
     await userEvent.keyboard("{Enter}");
     expect(onSave).toHaveBeenCalledWith("j1", { sponsorship_note: "E-Verify" });
   });
 
   it("tags a company you're tracking when you haven't applied to any of its other roles", () => {
     render(<JobsTable rows={[{ ...job, watched: true }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />);
-    expect(screen.getByText("Company you’re tracking")).toHaveAttribute("title", expect.stringContaining("checked on every fetch"));
+    expect(screen.getByText("Company you’re tracking")).toHaveAttribute(
+      "title",
+      expect.stringContaining("checked on every fetch"),
+    );
   });
 
   it("labels Y Combinator companies with their batch", () => {
@@ -110,10 +158,21 @@ describe("JobsTable", () => {
   it("labels a match good or bad, and a second click clears it", async () => {
     const onLabel = vi.fn();
     const scored = { ...job, match_score: 82, match_reasons: "software role" };
-    const { rerender } = render(<JobsTable rows={[scored]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} onLabel={onLabel} />);
+    const { rerender } = render(
+      <JobsTable rows={[scored]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} onLabel={onLabel} />,
+    );
     await userEvent.click(screen.getByRole("button", { name: /Good match/ }));
     expect(onLabel).toHaveBeenLastCalledWith("j1", "good");
-    rerender(<JobsTable rows={[{ ...scored, match_label: "good" }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} onLabel={onLabel} />);
+    rerender(
+      <JobsTable
+        rows={[{ ...scored, match_label: "good" }]}
+        meta={meta}
+        edits={{}}
+        onSave={() => {}}
+        onDraft={() => {}}
+        onLabel={onLabel}
+      />,
+    );
     expect(screen.getByRole("button", { name: /Good match/ })).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(screen.getByRole("button", { name: /Good match/ }));
     expect(onLabel).toHaveBeenLastCalledWith("j1", null);

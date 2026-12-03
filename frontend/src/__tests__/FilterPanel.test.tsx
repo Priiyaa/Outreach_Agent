@@ -6,7 +6,9 @@ import { DEFAULT_FILTERS } from "@/lib/filters";
 
 const meta: Meta = {
   writes_locked: false,
-  fetch_enabled: true, fetch_mode: "local", auth_mode: "single",
+  fetch_enabled: true,
+  fetch_mode: "local",
+  auth_mode: "single",
   experience: ["New grad", "Experienced", "Unclear"],
   sponsorship: ["Yes", "No", "Unknown"],
   status: { new: "New", saved: "Saved" },
@@ -27,7 +29,9 @@ describe("FilterPanel", () => {
 
   it("checking the last missing box goes back to 'all' (empty list)", async () => {
     const onChange = vi.fn();
-    render(<FilterPanel meta={meta} filters={{ ...DEFAULT_FILTERS, experience: ["New grad", "Experienced"] }} onChange={onChange} />);
+    render(
+      <FilterPanel meta={meta} filters={{ ...DEFAULT_FILTERS, experience: ["New grad", "Experienced"] }} onChange={onChange} />,
+    );
     await userEvent.click(screen.getByRole("checkbox", { name: "Unclear" }));
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ experience: [] }));
   });

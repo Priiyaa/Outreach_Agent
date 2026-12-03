@@ -10,7 +10,8 @@ it("turns the daily email on for the address you give, and previews the next one
   const puts: unknown[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
       if (init?.method === "PUT") {
         const body = JSON.parse(init.body as string);
         puts.push(body);

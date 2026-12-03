@@ -26,7 +26,8 @@ it("shows the owner's stored resume as sections, and saves fixes and new section
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
       calls.push({ url, init });
       const body = init?.method === "PUT" ? JSON.parse(init.body as string) : { sections };
       return { ok: true, status: 200, json: async () => body };

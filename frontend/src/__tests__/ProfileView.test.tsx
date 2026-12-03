@@ -19,7 +19,16 @@ const state = {
 };
 const draft = {
   profile: { ...state.profile, years_experience: 4, skills: { react: 3, go: 1 }, resume_id: 7 },
-  resume: { id: 7, filename: "resume.pdf", size_bytes: 52000, pages: 1, sha256: "abc", skills: 2, years_experience: 4, uploaded_at: "2026-12-02T10:00:00+00:00" },
+  resume: {
+    id: 7,
+    filename: "resume.pdf",
+    size_bytes: 52000,
+    pages: 1,
+    sha256: "abc",
+    skills: 2,
+    years_experience: 4,
+    uploaded_at: "2026-12-02T10:00:00+00:00",
+  },
   same_file_as: null,
 };
 
@@ -27,9 +36,14 @@ function setup() {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
       calls.push({ url, init });
-      const body = url.includes("/api/profile/resume") ? draft : init?.method === "PUT" ? { scored: 120, strong: 9, ineligible: 5 } : state;
+      const body = url.includes("/api/profile/resume")
+        ? draft
+        : init?.method === "PUT"
+          ? { scored: 120, strong: 9, ineligible: 5 }
+          : state;
       return { ok: true, status: 200, json: async () => body };
     }),
   );
@@ -68,14 +82,44 @@ describe("ProfileView", () => {
   });
 
   it("shows the resume in use and the upload history", async () => {
-    const older = { id: 3, filename: "Resume_Oct.pdf", size_bytes: 48000, pages: 1, sha256: "aaa", skills: 18, years_experience: 1, uploaded_at: "2026-10-02T10:00:00+00:00" };
-    const current = { ...older, id: 5, filename: "Resume_Nov.pdf", sha256: "bbb", skills: 22, uploaded_at: "2026-11-20T10:00:00+00:00" };
+    const older = {
+      id: 3,
+      filename: "Resume_Oct.pdf",
+      size_bytes: 48000,
+      pages: 1,
+      sha256: "aaa",
+      skills: 18,
+      years_experience: 1,
+      uploaded_at: "2026-10-02T10:00:00+00:00",
+    };
+    const current = {
+      ...older,
+      id: 5,
+      filename: "Resume_Nov.pdf",
+      sha256: "bbb",
+      skills: 22,
+      uploaded_at: "2026-11-20T10:00:00+00:00",
+    };
     const again = { ...older, id: 6, filename: "Resume_Oct_copy.pdf", uploaded_at: "2026-11-21T10:00:00+00:00" };
-    vi.stubGlobal("fetch", vi.fn(async () => ({
-      ok: true, status: 200,
-      json: async () => ({ ...state, source: "board", profile: { ...state.profile, resume_id: 5 }, resume: current, resumes: [again, current, older] }),
-    })));
-    render(<QueryClientProvider client={new QueryClient()}><ProfileView /></QueryClientProvider>);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ...state,
+          source: "board",
+          profile: { ...state.profile, resume_id: 5 },
+          resume: current,
+          resumes: [again, current, older],
+        }),
+      })),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ProfileView />
+      </QueryClientProvider>,
+    );
     expect(await screen.findByText("In use")).toBeInTheDocument();
     expect(screen.getAllByText("Resume_Nov.pdf").length).toBeGreaterThan(0);
     expect(screen.getByText("Upload history (3)")).toBeInTheDocument();

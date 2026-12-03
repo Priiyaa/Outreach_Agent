@@ -1,6 +1,6 @@
 import type { components } from "./api-types";
 import { getAccessCode } from "./auth";
-import { SIGN_IN_ENABLED, apiToken } from "./auth/client";
+import { apiToken, noteAuthMode, signInEnabled } from "./auth/client";
 import { type Filters, toParams } from "./filters";
 
 type Schemas = components["schemas"];
@@ -39,7 +39,7 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // signed in: your short-lived sign-in token; a one-person board: its access code, once unlocked
-  const bearer = SIGN_IN_ENABLED ? await apiToken() : getAccessCode();
+  const bearer = signInEnabled() ? await apiToken() : getAccessCode();
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), ...init?.headers },
@@ -55,7 +55,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const send = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
 
 export const api = {
-  meta: () => request<Meta>("/api/meta"),
+  meta: async () => {
+    const meta = await request<Meta>("/api/meta");
+    noteAuthMode(meta.auth_mode); // later calls carry your sign-in token when the API uses sign-in
+    return meta;
+  },
   checkAccess: (code: string) => request<{ ok: boolean }>("/api/auth/check", { headers: { Authorization: `Bearer ${code}` } }),
   jobs: (filters: Filters, limit: number, offset: number) =>
     request<JobsPage>(`/api/jobs?${toParams(filters, { limit, offset })}`),

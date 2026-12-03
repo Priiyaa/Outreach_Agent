@@ -47,7 +47,9 @@ const job = {
 };
 const meta = {
   writes_locked: false,
-  fetch_enabled: true, fetch_mode: "local", auth_mode: "single",
+  fetch_enabled: true,
+  fetch_mode: "local",
+  auth_mode: "single",
   experience: ["New grad"],
   sponsorship: ["Unknown"],
   status: { new: "New", saved: "Saved", applied: "Applied", skipped: "Skipped" },
@@ -59,7 +61,8 @@ it("lists applied companies, opens a company's roles this week as a full job tab
   const calls: { url: string; method?: string; body?: string }[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
       calls.push({ url, method: init?.method, body: init?.body as string });
       const body =
         init?.method === "DELETE" || init?.method === "PATCH"

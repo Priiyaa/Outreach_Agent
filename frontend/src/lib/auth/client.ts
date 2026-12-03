@@ -2,8 +2,21 @@
 
 import { createAuthClient } from "@neon/auth/next";
 
-/** Whether this board uses sign-in (Neon Auth). Off: one person's board with an access code, as before. */
+/** Sign-in switched on in this build (NEXT_PUBLIC_SIGN_IN). The API saying so is enough too: see signInEnabled. */
 export const SIGN_IN_ENABLED = process.env.NEXT_PUBLIC_SIGN_IN === "true";
+
+let apiUsesSignIn = false;
+
+/** Record what the API reports (/api/meta auth_mode), so the board follows the API even when the build flag is
+ * missing: the two can't disagree and leave the header with neither "Sign in" nor "Unlock editing". */
+export function noteAuthMode(mode: string | undefined): void {
+  apiUsesSignIn = mode === "neon";
+}
+
+/** Whether this board uses sign-in (Neon Auth). Off: one person's board with an access code, as before. */
+export function signInEnabled(): boolean {
+  return SIGN_IN_ENABLED || apiUsesSignIn;
+}
 
 let client: ReturnType<typeof createAuthClient> | null = null;
 
@@ -19,7 +32,7 @@ let cached: { token: string; expires: number } | null = null;
 /** A short-lived sign-in token for the API (Neon Auth issues 15-minute tokens), or null when signed out. Reused
  * until a minute before it expires. */
 export async function apiToken(): Promise<string | null> {
-  if (!SIGN_IN_ENABLED) return null;
+  if (!signInEnabled()) return null;
   if (cached && cached.expires - Date.now() > 60_000) return cached.token;
   try {
     const { data } = await authClient().token();

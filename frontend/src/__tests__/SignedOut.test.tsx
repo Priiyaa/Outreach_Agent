@@ -41,7 +41,8 @@ function renderWith(ui: React.ReactNode) {
   const calls: string[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => {
+    vi.fn(async (input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : String(input);
       calls.push(url);
       const body = url.includes("/api/meta")
         ? meta

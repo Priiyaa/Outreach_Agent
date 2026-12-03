@@ -32,7 +32,8 @@ function setup(kind: "linkedin" | "email", saved: object | null = null) {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
       calls.push({ url, init });
       const body =
         init?.method === "POST"
