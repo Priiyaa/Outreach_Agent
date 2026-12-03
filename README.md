@@ -165,3 +165,18 @@ Layers only depend downward (`api` to `services` to `db`), so the same logic ser
 - Match weights are hand-set until there are enough good/bad labels for `tune`.
 - A full fetch takes 12-18 minutes on GitHub's runners; GitHub starts scheduled runs late.
 - Some career sites can't be read (company-hosted pages, YC's own job board).
+## Webiste
+- Profile Page
+<img width="1142" height="756" alt="Screenshot 2026-12-02 at 11 57 03 PM" src="https://github.com/user-attachments/assets/370cdc73-fc36-4d78-b134-63e00884197b" />
+
+- Applied Job Section
+
+<img width="1438" height="591" alt="Screenshot 2026-12-02 at 11 56 07 PM" src="https://github.com/user-attachments/assets/0e1a309c-3e1c-498d-9564-6f25a624255d" />
+
+- Dashboard
+  
+<img width="1438" height="750" alt="Screenshot 2026-12-02 at 11 55 53 PM" src="https://github.com/user-attachments/assets/02d9a3db-3df4-48ea-92a5-bf2601ce27a4" />
+
+- Linkedin/email reach out generator
+  
+<img width="1438" height="750" alt="Screenshot 2026-12-02 at 11 55 33 PM" src="https://github.com/user-attachments/assets/a7114978-81df-4d15-a8c5-456583099670" />
