@@ -166,10 +166,14 @@ def test_lists_dedupe_and_discover(tmp_path):
         assert "Wrote 4 jobs" in run_cli("export")
         assert sorted(r["source"] for r in read_export(tmp_path)) == ["ashby", "jobright", "jobright", "simplify"]
 
+        discovered_file = tmp_path / "config" / "companies.discovered.yaml"
+        discovered_file.write_text("lever:\n  - {name: Older, slug: olderco}\n")  # found on an earlier run
         out = run_cli("discover")
-        assert "Found 1 new boards (1 greenhouse)" in out
+        assert "Found 1 new boards; 2 in all (1 greenhouse, 1 lever)" in out
         discovered = (tmp_path / "config" / "companies.discovered.yaml").read_text()
         assert "newco" in discovered and "flaky" not in discovered  # already-known boards are not re-proposed
+        assert "olderco" in discovered  # boards found before stay, though their job links have since been deleted
+        discovered_file.write_text(discovered.replace("- {name: Older, slug: olderco}\n", ""))  # keep the fetch below simple
 
         # the discovered board is now fetched directly, which supersedes the thin Simplify row
         routes["/gh/newco/jobs"] = NEWCO_BOARD
@@ -181,4 +185,4 @@ def test_lists_dedupe_and_discover(tmp_path):
         assert int(newco["description_chars"]) > 0
 
         # re-running discover with nothing new left to find is harmless
-        assert "boards" in run_cli("discover")
+        assert "No new boards" in run_cli("discover")

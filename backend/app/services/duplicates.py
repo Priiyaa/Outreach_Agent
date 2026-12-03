@@ -64,7 +64,11 @@ def group_duplicates(db) -> dict:
     db.execute("UPDATE jobs SET dup_of = NULL, also_in = '' WHERE (dup_of IS NOT NULL OR also_in != '') "
                "AND (closed_at IS NOT NULL OR COALESCE(role_key, '') = '')")
     rows = db.query(
-        "SELECT j.id, j.role_key, j.location, j.status, j.first_seen, j.dup_of, j.also_in, "
+        # a job anyone acted on: the strongest action decides how it ranks as the role's shown row
+        "SELECT j.id, j.role_key, j.location, j.first_seen, j.dup_of, j.also_in, "
+        "COALESCE((SELECT CASE MIN(CASE s.status WHEN 'applied' THEN 0 WHEN 'saved' THEN 1 WHEN 'skipped' THEN 2 "
+        "ELSE 9 END) WHEN 0 THEN 'applied' WHEN 1 THEN 'saved' WHEN 2 THEN 'skipped' ELSE 'new' END "
+        "FROM user_job_state s WHERE s.job_id = j.id), 'new') AS status, "
         "CASE WHEN EXISTS (SELECT 1 FROM match_labels l WHERE l.job_id = j.id) THEN 1 ELSE 0 END AS labelled "
         "FROM jobs j WHERE j.closed_at IS NULL AND j.role_key != ''")
     groups: dict[str, list] = {}

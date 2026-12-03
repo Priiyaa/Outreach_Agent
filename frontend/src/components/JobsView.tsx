@@ -6,6 +6,8 @@ import { api, type DraftKind, type Job } from "@/lib/api";
 import { DEFAULT_FILTERS, type Filters } from "@/lib/filters";
 import { useDebounced } from "@/lib/useDebounced";
 import { useJobEditing, type Notice } from "@/lib/useJobEditing";
+import { useSignedIn } from "@/lib/auth/useSignedIn";
+import Link from "next/link";
 import FilterPanel from "./FilterPanel";
 import JobsTable from "./JobsTable";
 import OutreachPanel from "./OutreachPanel";
@@ -49,6 +51,10 @@ function Stat({ label, value }: { label: string; value: number | undefined }) {
 
 export default function JobsView() {
   const [outreach, setOutreach] = useState<{ job: Job; kind: DraftKind } | null>(null);
+  const who = useSignedIn();
+  const signedOut = who.enabled && !who.signedIn && !who.pending; // the public board: this week's jobs, read-only
+  const me = useQuery({ queryKey: ["me", who.email], queryFn: api.me, enabled: who.signedIn });
+  const isOwner = !who.enabled || Boolean(me.data?.is_owner);
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [page, setPage] = useState(0);
@@ -64,7 +70,7 @@ export default function JobsView() {
     staleTime: Infinity,
   });
   const jobs = useQuery({
-    queryKey: ["jobs", debounced, page],
+    queryKey: ["jobs", debounced, page, who.email],
     queryFn: () => api.jobs(debounced, PAGE_SIZE, page * PAGE_SIZE),
     placeholderData: keepPreviousData,
   });
@@ -115,15 +121,24 @@ export default function JobsView() {
       <div className="flex flex-col gap-6 md:flex-row">
         {showFilters && (
           <div id="filter-panel" className="contents">
-            <FilterPanel meta={meta.data} filters={filters} onChange={changeFilters} />
+            <FilterPanel meta={meta.data} filters={filters} onChange={changeFilters} personal={!signedOut} />
           </div>
         )}
         <section className="min-w-0 flex-1 space-y-4">
+          {signedOut && (
+            <p className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm dark:border-blue-900 dark:bg-blue-950/30">
+              You&rsquo;re seeing US tech jobs posted in the last 7 days, newest first.{" "}
+              <Link href="/sign-in" className="font-medium text-blue-700 underline dark:text-blue-400">
+                Sign in
+              </Link>{" "}
+              to track jobs, upload your resume for matches ranked to you, and draft LinkedIn notes and emails.
+            </p>
+          )}
           <div className="flex flex-wrap gap-3">
             <Stat label="Jobs shown" value={jobs.data?.stats.total} />
             <Stat label="New grad" value={jobs.data?.stats.new_grad} />
             <Stat label="Sponsor: Yes" value={jobs.data?.stats.sponsor_yes} />
-            <Stat label="Not yet applied" value={jobs.data?.stats.not_applied} />
+            {!signedOut && <Stat label="Not yet applied" value={jobs.data?.stats.not_applied} />}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -133,31 +148,35 @@ export default function JobsView() {
             >
               Download filtered CSV
             </a>
-            <span className="flex-1" />
-            <select
-              aria-label="Value for bulk sponsorship"
-              value={bulkValue}
-              onChange={(e) => setBulkValue(e.target.value)}
-              className="rounded border border-zinc-300 bg-transparent px-1.5 py-1 text-sm dark:border-zinc-700"
-            >
-              {(meta.data?.sponsorship ?? ["Yes", "No", "Unknown"]).map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-            <button
-              onClick={() => {
-                if (
-                  window.confirm(
-                    `Set Sponsors? to '${bulkValue}' for all ${total.toLocaleString()} matching jobs? This locks them as manual.`,
-                  )
-                )
-                  bulk.mutate();
-              }}
-              disabled={total === 0 || bulk.isPending}
-              className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
-            >
-              Set Sponsors? for all matching
-            </button>
+            {isOwner && !signedOut && (
+              <>
+                <span className="flex-1" />
+                <select
+                  aria-label="Value for bulk sponsorship"
+                  value={bulkValue}
+                  onChange={(e) => setBulkValue(e.target.value)}
+                  className="rounded border border-zinc-300 bg-transparent px-1.5 py-1 text-sm dark:border-zinc-700"
+                >
+                  {(meta.data?.sponsorship ?? ["Yes", "No", "Unknown"]).map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Set Sponsors? to '${bulkValue}' for all ${total.toLocaleString()} matching jobs? This locks them as manual.`,
+                      )
+                    )
+                      bulk.mutate();
+                  }}
+                  disabled={total === 0 || bulk.isPending}
+                  className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+                >
+                  Set Sponsors? for all matching
+                </button>
+              </>
+            )}
           </div>
 
           {notice && (
@@ -186,8 +205,9 @@ export default function JobsView() {
                 edits={edits}
                 onSave={saveNow}
                 onDraft={draft}
-                onLabel={labelJob}
-                onOutreach={(job, kind) => setOutreach({ job, kind })}
+                onLabel={signedOut ? undefined : labelJob}
+                onOutreach={signedOut ? undefined : (job, kind) => setOutreach({ job, kind })}
+                readOnly={signedOut}
               />
             </div>
           )}

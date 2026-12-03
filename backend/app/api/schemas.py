@@ -63,6 +63,20 @@ class Meta(BaseModel):
     status: Dict[str, str]
     writes_locked: bool
     fetch_enabled: bool
+    fetch_mode: str = "local"  # "local" (this server fetches), "github" (starts the GitHub Actions fetch) or "off"
+    auth_mode: str = "single"  # "single" (one person's board) or "neon" (people sign in with Neon Auth)
+
+
+class Me(BaseModel):
+    signed_in: bool
+    email: str = ""
+    is_owner: bool = False
+    auth_mode: str = "single"
+
+
+class Deleted(BaseModel):
+    deleted: int  # rows removed in all
+    tables: Dict[str, int]  # rows removed per table
 
 
 class FetchStatus(BaseModel):
@@ -71,6 +85,7 @@ class FetchStatus(BaseModel):
     error: Optional[str]
     stage: str = ""  # what the running fetch is doing now
     results_ready: bool = False  # new jobs are classified and ranked; the board can refresh before the run ends
+    link: str = ""  # the run on GitHub, when the fetch runs there
 
 
 ROLE_FAMILIES = ["ai", "software", "ml", "research", "data", "other"]
@@ -200,3 +215,25 @@ class OutreachDraft(BaseModel):
     recipient_role: str
     context: str
     created_at: str
+
+
+class DigestSettings(BaseModel):
+    """Your daily email of new strong matches."""
+
+    enabled: bool = False
+    email: str = ""  # where it goes: your sign-in email (or the address you gave, on a one-person board)
+    min_score: int = Field(70, ge=50, le=95)
+    last_sent_at: Optional[str] = None
+    sending_ready: bool = False  # this board has email sending set up
+
+
+class DigestUpdate(BaseModel):
+    enabled: bool
+    email: str = Field("", max_length=254)  # only used where there is no sign-in to take it from
+    min_score: int = Field(70, ge=50, le=95)
+
+
+class DigestPreview(BaseModel):
+    subject: str
+    text: str
+    jobs: int

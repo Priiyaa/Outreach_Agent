@@ -41,6 +41,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who Am I
+         * @description Who the board thinks you are: signed in or not, and whether you own the board.
+         */
+        get: operations["who_am_i_api_me_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete My Data
+         * @description Delete everything stored for you: profile, resume records and text, drafts, tracking, labels, match scores and
+         *     companies you applied to. Jobs themselves are shared and stay.
+         */
+        delete: operations["delete_my_data_api_me_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/check": {
         parameters: {
             query?: never;
@@ -77,7 +102,8 @@ export interface paths {
         head?: never;
         /**
          * Edit Jobs
-         * @description Body: {job_id: {status?, sponsorship?, sponsorship_note?}}. All-or-nothing: bad values reject the lot.
+         * @description Body: {job_id: {status?, sponsorship?, sponsorship_note?}}: your own tracking. All-or-nothing: bad values
+         *     reject the lot.
          */
         patch: operations["edit_jobs_api_jobs_patch"];
         trace?: never;
@@ -130,7 +156,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk Sponsorship
-         * @description Set Sponsors? on every job matching the filters (not just the page on screen).
+         * @description Set Sponsors? for everyone on every job matching the filters (not just the page on screen). Owner only.
          */
         post: operations["bulk_sponsorship_api_jobs_bulk_sponsorship_post"];
         delete?: never;
@@ -148,7 +174,7 @@ export interface paths {
         };
         /**
          * Latest Draft
-         * @description The last draft of this kind for the job, or null. Locked like writes: a draft carries details of your resume.
+         * @description Your last draft of this kind for the job, or null. Locked like writes: a draft carries details of your resume.
          */
         get: operations["latest_draft_api_jobs__job_id__draft_get"];
         put?: never;
@@ -174,7 +200,7 @@ export interface paths {
         get: operations["get_profile_api_profile_get"];
         /**
          * Save Profile
-         * @description Save the profile and re-rank every job against it.
+         * @description Save your profile and re-rank every job against it.
          */
         put: operations["save_profile_api_profile_put"];
         post?: never;
@@ -214,7 +240,7 @@ export interface paths {
         };
         /**
          * Get Resume Sections
-         * @description The stored resume text as sections, to review and edit. Locked: it is the person's resume.
+         * @description Your stored resume text as sections, to review and edit. Locked: it is your resume.
          */
         get: operations["get_resume_sections_api_resumes__upload_id__sections_get"];
         /**
@@ -266,6 +292,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/digest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Digest */
+        get: operations["get_digest_api_digest_get"];
+        /**
+         * Set Digest
+         * @description Turn your daily email on or off. It goes to your own sign-in address; a one-person board gives one.
+         */
+        put: operations["set_digest_api_digest_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/digest/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Digest
+         * @description What your next email would hold right now (nothing is sent).
+         */
+        get: operations["preview_digest_api_digest_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fetch": {
         parameters: {
             query?: never;
@@ -276,7 +343,10 @@ export interface paths {
         /** Fetch Status */
         get: operations["fetch_status_api_fetch_get"];
         put?: never;
-        /** Start Fetch */
+        /**
+         * Start Fetch
+         * @description Start a fetch: on this server, or (where this server can't) the GitHub Actions fetch.
+         */
         post: operations["start_fetch_api_fetch_post"];
         delete?: never;
         options?: never;
@@ -292,6 +362,67 @@ export interface components {
         BulkSponsorship: {
             /** Value */
             value: string;
+        };
+        /** Deleted */
+        Deleted: {
+            /** Deleted */
+            deleted: number;
+            /** Tables */
+            tables: {
+                [key: string]: number;
+            };
+        };
+        /** DigestPreview */
+        DigestPreview: {
+            /** Subject */
+            subject: string;
+            /** Text */
+            text: string;
+            /** Jobs */
+            jobs: number;
+        };
+        /**
+         * DigestSettings
+         * @description Your daily email of new strong matches.
+         */
+        DigestSettings: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Email
+             * @default
+             */
+            email: string;
+            /**
+             * Min Score
+             * @default 70
+             */
+            min_score: number;
+            /** Last Sent At */
+            last_sent_at?: string | null;
+            /**
+             * Sending Ready
+             * @default false
+             */
+            sending_ready: boolean;
+        };
+        /** DigestUpdate */
+        DigestUpdate: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Email
+             * @default
+             */
+            email: string;
+            /**
+             * Min Score
+             * @default 70
+             */
+            min_score: number;
         };
         /** DraftRequest */
         DraftRequest: {
@@ -341,6 +472,11 @@ export interface components {
              * @default false
              */
             results_ready: boolean;
+            /**
+             * Link
+             * @default
+             */
+            link: string;
         };
         /**
          * FreshJob
@@ -493,6 +629,26 @@ export interface components {
             /** Label */
             label?: ("good" | "bad") | null;
         };
+        /** Me */
+        Me: {
+            /** Signed In */
+            signed_in: boolean;
+            /**
+             * Email
+             * @default
+             */
+            email: string;
+            /**
+             * Is Owner
+             * @default false
+             */
+            is_owner: boolean;
+            /**
+             * Auth Mode
+             * @default single
+             */
+            auth_mode: string;
+        };
         /** Meta */
         Meta: {
             /** Experience */
@@ -507,6 +663,16 @@ export interface components {
             writes_locked: boolean;
             /** Fetch Enabled */
             fetch_enabled: boolean;
+            /**
+             * Fetch Mode
+             * @default local
+             */
+            fetch_mode: string;
+            /**
+             * Auth Mode
+             * @default single
+             */
+            auth_mode: string;
         };
         /**
          * OutreachDraft
@@ -746,6 +912,68 @@ export interface operations {
             };
         };
     };
+    who_am_i_api_me_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_my_data_api_me_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_access_api_auth_check_get: {
         parameters: {
             query?: never;
@@ -798,7 +1026,9 @@ export interface operations {
                 yc?: boolean;
                 company?: string;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -880,7 +1110,9 @@ export interface operations {
                 yc?: boolean;
                 company?: string;
             };
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1069,7 +1301,9 @@ export interface operations {
     get_profile_api_profile_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1082,6 +1316,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1227,7 +1470,9 @@ export interface operations {
     list_watched_api_watched_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1240,6 +1485,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WatchedCompany"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1264,6 +1518,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_digest_api_digest_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigestSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_digest_api_digest_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DigestUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigestSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_digest_api_digest_preview_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigestPreview"];
                 };
             };
             /** @description Validation Error */

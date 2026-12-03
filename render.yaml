@@ -19,3 +19,9 @@ services:
         value: "false"
       - key: PROFILE_YAML        # same text as the PROFILE_YAML GitHub secret, so the board shows your match scores
         sync: false
+      - key: GITHUB_FETCH_TOKEN  # optional: lets the board's Fetch button start the GitHub Actions fetch.
+        sync: false              # A fine-grained token for this repository only, with "Actions: read and write".
+      - key: GITHUB_REPO         # the repository that token can run, "owner/name"
+        sync: false
+      - key: GEMINI_API_KEY      # optional: drafts with this board's own Gemini key (others bring their own)
+        sync: false

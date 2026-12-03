@@ -1,4 +1,3 @@
-import hmac
 from functools import lru_cache
 from typing import List, Literal, Optional
 
@@ -8,7 +7,9 @@ from .. import cli
 from ..core.config import settings
 from ..db.repository import DB
 from ..db.session import open_db
-from ..services.match import load_active_profile
+from .auth import Identity, current_identity, require_person
+
+PUBLIC_DAYS = 7  # what someone who isn't signed in sees: jobs posted in the last week
 
 
 @lru_cache(maxsize=1)
@@ -17,10 +18,9 @@ def get_db() -> DB:
     return open_db(cli.load_yaml("config.yaml")["db_path"], cli.ROOT)
 
 
-def active_profile_id(db: DB = Depends(get_db)) -> str:
-    """Whose match scores the board shows. One profile for now; per-user accounts would pick it from the login."""
-    profile = load_active_profile(db, cli.ROOT)
-    return profile.id if profile else ""
+def active_profile_id(identity: Optional[Identity] = Depends(current_identity)) -> str:
+    """Whose scores and tracking the request shows: the caller's profile, or "" when signed out (the public board)."""
+    return identity.key if identity else ""
 
 
 class JobFilters:
@@ -45,6 +45,9 @@ class JobFilters:
         company: str = Query("", max_length=200),  # one company (its key), e.g. from the Applied companies page
         profile_id: str = Depends(active_profile_id),
     ) -> None:
+        if not profile_id:  # signed out: the public board, newest US tech jobs from the last week
+            sort, status, min_score, watched = "newest", None, 0, False
+            since_days = since_days or PUBLIC_DAYS
         self.sort = sort
         self.kwargs = dict(
             experience=experience, sponsorship=sponsorship, status=status,
@@ -55,15 +58,43 @@ class JobFilters:
         )
 
 
-def require_write_access(authorization: Optional[str] = Header(None)) -> None:
-    """Lock writes behind WRITE_TOKEN when one is configured. Compared in constant time."""
-    token = settings.write_token
-    if token and not (authorization and hmac.compare_digest(authorization, f"Bearer {token}")):
-        raise HTTPException(status_code=401, detail="Editing is locked. Enter the access code.")
+def require_write_access(authorization: Optional[str] = Header(None),
+                         identity: Optional[Identity] = Depends(current_identity)) -> Identity:
+    """The person making a change: signed in (with sign-in on), or holding the access code (one-person board)."""
+    return require_person(authorization, identity)
+
+
+def require_owner(person: Identity = Depends(require_write_access)) -> Identity:
+    """Things only the board's owner can do: start a fetch, set sponsorship for everyone, draft with the board's key."""
+    if not person.is_owner:
+        raise HTTPException(status_code=403, detail="Only the board's owner can do this.")
+    return person
+
+
+def fetch_mode() -> str:
+    """How the board's Fetch button fetches: on this server, by starting the GitHub Actions fetch, or not at all."""
+    if settings.allow_fetch:
+        return "local"
+    return "github" if settings.github_fetch_token and settings.github_repo else "off"
+
+
+_remote = None
+
+
+def get_remote_fetch():
+    """The GitHub Actions fetch starter (one per process, so its short status cache is shared), or None."""
+    global _remote
+    if fetch_mode() != "github":
+        return None
+    from ..services.remote_fetch import RemoteFetch
+
+    if _remote is None or _remote.repo != settings.github_repo:
+        _remote = RemoteFetch(settings.github_fetch_token, settings.github_repo)
+    return _remote
 
 
 def require_fetch_enabled() -> None:
-    if not settings.allow_fetch:
+    if fetch_mode() == "off":
         raise HTTPException(status_code=403, detail="Fetching is done by the scheduled job on this deployment.")
 
 

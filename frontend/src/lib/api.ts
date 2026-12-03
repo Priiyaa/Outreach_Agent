@@ -1,5 +1,6 @@
 import type { components } from "./api-types";
 import { getAccessCode } from "./auth";
+import { SIGN_IN_ENABLED, apiToken } from "./auth/client";
 import { type Filters, toParams } from "./filters";
 
 type Schemas = components["schemas"];
@@ -19,6 +20,10 @@ export type OutreachDraft = Schemas["OutreachDraft"];
 export type DraftRequest = Schemas["DraftRequest"];
 export type DraftKind = DraftRequest["kind"];
 export type LLMChoice = Schemas["LLMChoice"];
+export type Me = Schemas["Me"];
+export type DigestSettings = Schemas["DigestSettings"];
+export type DigestUpdate = Schemas["DigestUpdate"];
+export type DigestPreview = Schemas["DigestPreview"];
 export type ResumeSection = Schemas["ResumeSection"];
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -33,10 +38,11 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const code = getAccessCode();
+  // signed in: your short-lived sign-in token; a one-person board: its access code, once unlocked
+  const bearer = SIGN_IN_ENABLED ? await apiToken() : getAccessCode();
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(code ? { Authorization: `Bearer ${code}` } : {}), ...init?.headers },
+    headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), ...init?.headers },
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
@@ -60,6 +66,13 @@ export const api = {
   startFetch: () => request<FetchStatus>("/api/fetch", { method: "POST" }),
   fetchStatus: () => request<FetchStatus>("/api/fetch"),
   profile: () => request<ProfileState>("/api/profile"),
+  /** Who the board thinks you are: signed in or not, and whether you own the board. */
+  me: () => request<Me>("/api/me"),
+  digest: () => request<DigestSettings>("/api/digest"),
+  setDigest: (body: DigestUpdate) => request<DigestSettings>("/api/digest", send("PUT", body)),
+  previewDigest: () => request<DigestPreview>("/api/digest/preview"),
+  /** Delete everything stored for you (profile, resume records, drafts, tracking, labels, applied companies). */
+  deleteMyData: () => request<{ deleted: number; tables: Record<string, number> }>("/api/me", { method: "DELETE" }),
   watched: () => request<WatchedCompany[]>("/api/watched"),
   labelJob: (id: string, label: "good" | "bad" | null) =>
     request<{ good: number; bad: number }>(`/api/jobs/${encodeURIComponent(id)}/label`, send("PUT", { label })),

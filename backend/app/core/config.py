@@ -26,6 +26,22 @@ class Settings(BaseSettings):
     # False: not on the server at all; the upload hands the text back for the person's browser to keep and send with
     # each draft. With per-person accounts this becomes "owner yes, everyone else no".
     resume_text_on_server: bool = True
+    # Where fetching is off (allow_fetch false), the board's Fetch button can start the GitHub Actions fetch instead:
+    # a fine-grained token for this repository with "Actions: read and write", and the repository ("owner/name").
+    github_fetch_token: Optional[str] = None
+    github_repo: str = ""
+    # Sign-in with Neon Auth. With the JWKS URL set, people sign in and each gets their own profile and tracking;
+    # without it the board is one person's (see api/auth.py). OWNER_EMAIL is the account that owns the board's data.
+    neon_auth_jwks_url: str = ""
+    owner_email: str = ""
+    # The daily digest email goes out over SMTP (a Gmail app password works, or any mail service's SMTP login).
+    # Without SMTP_HOST it is off. BOARD_URL makes the email's links open the board.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: Optional[str] = None
+    digest_from: str = ""  # the sender address; defaults to SMTP_USER
+    board_url: str = ""
     # Origins allowed to call the API from a browser (the React app). Any of these forms works in the env var:
     #   https://app.vercel.app    https://a.vercel.app,https://b.com    ["https://a.vercel.app","https://b.com"]
     # Kept as text and parsed below, because a list-typed setting only accepts JSON and fails the whole start-up.

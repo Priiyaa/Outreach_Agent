@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import JobsView from "@/components/JobsView";
 
 const meta = {
-  writes_locked: false, fetch_enabled: true, experience: ["New grad"],
+  writes_locked: false, fetch_enabled: true, fetch_mode: "local", auth_mode: "single", experience: ["New grad"],
   sponsorship: ["Yes", "No", "Unknown"], status: { new: "New", saved: "Saved", applied: "Applied", skipped: "Skipped" },
 };
 const job = {

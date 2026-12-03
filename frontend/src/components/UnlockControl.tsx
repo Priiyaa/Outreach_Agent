@@ -9,7 +9,11 @@ import { getAccessCode, setAccessCode, subscribeAccessCode } from "@/lib/auth";
 export default function UnlockControl() {
   const queryClient = useQueryClient();
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
-  const unlocked = useSyncExternalStore(subscribeAccessCode, () => getAccessCode() !== null, () => false);
+  const unlocked = useSyncExternalStore(
+    subscribeAccessCode,
+    () => getAccessCode() !== null,
+    () => false,
+  );
   const [error, setError] = useState<string | null>(null);
 
   if (!meta.data?.writes_locked) return null;
@@ -34,11 +38,17 @@ export default function UnlockControl() {
     <div className="flex items-center gap-2 text-sm">
       {error && <span className="text-red-600">{error}</span>}
       {unlocked ? (
-        <button onClick={lock} className="rounded-md border border-zinc-300 px-3 py-1.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">
+        <button
+          onClick={lock}
+          className="rounded-md border border-zinc-300 px-3 py-1.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+        >
           Editing unlocked · Lock
         </button>
       ) : (
-        <button onClick={unlock} className="rounded-md border border-zinc-300 px-3 py-1.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">
+        <button
+          onClick={unlock}
+          className="rounded-md border border-zinc-300 px-3 py-1.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+        >
           Unlock editing
         </button>
       )}

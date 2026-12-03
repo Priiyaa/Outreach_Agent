@@ -63,6 +63,18 @@ def parse_ats_url(url: str) -> tuple[str, str, str | None] | None:
         return "ashby", segs[0], segs[1] if len(segs) >= 2 else None
     if host.endswith((".myworkdayjobs.com", ".myworkdaysite.com")):
         return _workday(host, segs)
+    if host in ("jobs.smartrecruiters.com", "careers.smartrecruiters.com") and segs:
+        # jobs.smartrecruiters.com/<Company>/<id>-<title-slug>
+        posting = segs[1].split("-", 1)[0] if len(segs) >= 2 and segs[1].split("-", 1)[0].isdigit() else None
+        return "smartrecruiters", segs[0], posting
+    if host == "apply.workable.com" and segs and segs[0] not in ("j", "api"):
+        # apply.workable.com/<account>/j/<shortcode>/
+        posting = segs[2] if len(segs) >= 3 and segs[1] == "j" else None
+        return "workable", segs[0], posting
+    if host.endswith(".workable.com") and host not in ("apply.workable.com", "www.workable.com"):
+        # <account>.workable.com/j/<shortcode>
+        posting = segs[1] if len(segs) >= 2 and segs[0] == "j" else None
+        return "workable", host.split(".")[0], posting
     return None
 
 

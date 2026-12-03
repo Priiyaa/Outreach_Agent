@@ -76,7 +76,7 @@ export default function ResumeTextEditor({ uploadId, autoOpen = false }: Props) 
           <p className="text-sm text-zinc-500">
             This is what was read from your resume. Fix anything that came out wrong, such as a broken line, a wrong number or a
             section in the wrong place. LinkedIn notes and emails are written only from this text.{" "}
-            {inBrowser ? "It is saved in this browser only." : "It is saved on the server, visible only with the access code."}
+            {inBrowser ? "It is saved in this browser only." : "It is saved on the server, visible only to you."}
           </p>
           {sections.map((s, i) => (
             <div key={i} className="space-y-1.5 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-900/60">

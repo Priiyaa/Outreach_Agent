@@ -14,8 +14,8 @@ LABEL_TO_STATUS = {v: k for k, v in STATUS_LABELS.items()}
 # filter name -> SQL column. Adding a new multi-select filter later = add one line here.
 MULTI_FILTERS = {
     "experience": "jobs.experience",
-    "sponsorship": "jobs.sponsorship",
-    "status": "jobs.status",
+    "sponsorship": "COALESCE(s.sponsorship, jobs.sponsorship)",  # your own answer, else the job's label
+    "status": "COALESCE(s.status, 'new')",  # your own tracking; untouched jobs are "new"
     "source": "jobs.source",
 }
 
@@ -24,8 +24,10 @@ CSV_COLUMNS = [
     "status", "remote", "source", "posted_at", "first_seen", "url", "match_score", "match_reasons",
 ]
 
-# Every jobs query joins the match score for the active profile (NULL when not scored).
-_FROM = "FROM jobs LEFT JOIN job_matches m ON m.job_id = jobs.id AND m.profile = :profile "
+# Every jobs query joins the person's match score (NULL when not scored) and their own tracking of the job (no row =
+# untouched). Signed out, :profile is "" and both joins come up empty: a plain public board.
+_FROM = ("FROM jobs LEFT JOIN job_matches m ON m.job_id = jobs.id AND m.profile = :profile "
+         "LEFT JOIN user_job_state s ON s.job_id = jobs.id AND s.profile = :profile ")
 SORTS = {
     "newest": "jobs.first_seen DESC, jobs.company, jobs.title, jobs.id",
     "match": "m.score DESC, jobs.first_seen DESC, jobs.company, jobs.title, jobs.id",
@@ -34,14 +36,16 @@ SORTS = {
 _SELECT = (
     "SELECT jobs.id AS id, jobs.company, jobs.title, jobs.location, "
     "jobs.remote, jobs.experience, "
-    "jobs.exp_reason, jobs.sponsorship, jobs.sponsorship_source, "
-    "jobs.sponsorship_note, jobs.status, jobs.source, jobs.posted_at, jobs.first_seen, jobs.url, "
+    "jobs.exp_reason, COALESCE(s.sponsorship, jobs.sponsorship) AS sponsorship, "
+    "CASE WHEN s.sponsorship IS NOT NULL THEN 'manual' ELSE jobs.sponsorship_source END AS sponsorship_source, "
+    "COALESCE(s.note, '') AS sponsorship_note, COALESCE(s.status, 'new') AS status, "
+    "jobs.source, jobs.posted_at, jobs.first_seen, jobs.url, "
     "jobs.closed_at, jobs.company_key, jobs.cs_evidence AS cs_role_evidence, jobs.role_family, "
     "m.score AS match_score, COALESCE(m.reasons, '') AS match_reasons, "
-    "CASE WHEN EXISTS (SELECT 1 FROM watched_companies w WHERE w.company_key = jobs.company_key) "
-    "THEN 1 ELSE 0 END AS watched, "
-    "(SELECT COUNT(*) FROM jobs o WHERE o.company_key = jobs.company_key AND o.status = 'applied' "
-    "AND o.id != jobs.id) AS applied_elsewhere, "
+    "CASE WHEN EXISTS (SELECT 1 FROM watched_companies w WHERE w.company_key = jobs.company_key "
+    "AND w.profile = :profile) THEN 1 ELSE 0 END AS watched, "
+    "(SELECT COUNT(*) FROM user_job_state o JOIN jobs oj ON oj.id = o.job_id WHERE o.profile = :profile "
+    "AND o.status = 'applied' AND oj.company_key = jobs.company_key AND o.job_id != jobs.id) AS applied_elsewhere, "
     "COALESCE((SELECT t.detail FROM company_tags t WHERE t.company_key = jobs.company_key AND t.tag = 'yc'), '') "
     "AS yc_batch, "
     "(SELECT l.label FROM match_labels l WHERE l.job_id = jobs.id AND l.profile = :profile) AS match_label, "
@@ -105,7 +109,7 @@ def _build_where(
     if yc_only:
         where.append("jobs.company_key IN (SELECT company_key FROM company_tags WHERE tag = 'yc')")
     if watched_only:
-        where.append("jobs.company_key IN (SELECT company_key FROM watched_companies)")
+        where.append("jobs.company_key IN (SELECT company_key FROM watched_companies WHERE profile = :profile)")
     if company_key:
         where.append("jobs.company_key = :company_key")
         params["company_key"] = company_key
@@ -136,8 +140,8 @@ def job_stats(db, **filters) -> dict:
     row = db.query(
         "SELECT COUNT(*) AS total, "
         "SUM(CASE WHEN jobs.experience = 'New grad' THEN 1 ELSE 0 END) AS new_grad, "
-        "SUM(CASE WHEN jobs.sponsorship = 'Yes' THEN 1 ELSE 0 END) AS sponsor_yes, "
-        "SUM(CASE WHEN jobs.status IN ('new', 'saved') THEN 1 ELSE 0 END) AS not_applied "
+        "SUM(CASE WHEN COALESCE(s.sponsorship, jobs.sponsorship) = 'Yes' THEN 1 ELSE 0 END) AS sponsor_yes, "
+        "SUM(CASE WHEN COALESCE(s.status, 'new') IN ('new', 'saved') THEN 1 ELSE 0 END) AS not_applied "
         f"{_FROM}WHERE {where}",
         **params,
     )[0]
@@ -151,9 +155,10 @@ def job_ids(db, **filters) -> list[str]:
     return [r["id"] for r in db.query(sql, **params)]
 
 
-def apply_job_edits(db, edits: dict[str, dict]) -> int:
-    """edits: {job_id: {"status": label-or-value, "sponsorship": "Yes|No|Unknown", "sponsorship_note": str}}.
-    Invalid values are rejected before anything is written. Returns the number of jobs changed."""
+def apply_job_edits(db, edits: dict[str, dict], profile: str = "me") -> int:
+    """One person's edits: {job_id: {"status": label-or-value, "sponsorship": "Yes|No|Unknown", "sponsorship_note":
+    str}}. They change only that person's tracking. Invalid values are rejected before anything is written.
+    Returns the number of jobs changed."""
     cleaned: dict[str, dict] = {}
     for job_id, changes in edits.items():
         out: dict = {}
@@ -170,10 +175,12 @@ def apply_job_edits(db, edits: dict[str, dict]) -> int:
             out["sponsorship_note"] = str(changes["sponsorship_note"] or "")
         if out:
             cleaned[job_id] = out
+    now = datetime.now(timezone.utc).isoformat()
     for job_id, out in cleaned.items():
-        db.update_job_fields(job_id, **out)
+        db.set_job_state(profile, job_id, status=out.get("status"), sponsorship=out.get("sponsorship"),
+                         note=out.get("sponsorship_note"), ts=now)
     applied = [job_id for job_id, out in cleaned.items() if out.get("status") == "applied"]
-    sync_watched(db, applied)  # keep checking the companies you applied to
+    sync_watched(db, profile, applied)  # keep checking the companies you applied to
     return len(cleaned)
 
 

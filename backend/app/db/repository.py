@@ -261,14 +261,18 @@ class DB:
                 [{**r, "profile": profile, "ts": ts} for r in rows],
             )
 
-    def saved_profile(self) -> dict | None:
-        """The profile saved from the board (most recent), as a dict, or None."""
-        rows = self.query("SELECT data FROM profiles ORDER BY updated_at DESC LIMIT 1")
+    def saved_profile(self, profile_id: str = "me") -> dict | None:
+        """A person's profile saved from the board, as a dict, or None."""
+        rows = self.query("SELECT data FROM profiles WHERE id = :p", p=profile_id)
         return json.loads(rows[0]["data"]) if rows else None
 
+    def saved_profiles(self) -> list[dict]:
+        """Every saved profile (one per person), for re-ranking jobs after a fetch."""
+        return [json.loads(r["data"]) for r in self.query("SELECT data FROM profiles ORDER BY id")]
+
     def save_profile(self, profile_id: str, data: dict, ts: str) -> None:
-        """Store the one profile (replacing any other: the board supports one for now)."""
-        self.execute("DELETE FROM profiles")
+        """Store (or replace) this person's profile."""
+        self.execute("DELETE FROM profiles WHERE id = :id", {"id": profile_id})
         self.execute("INSERT INTO profiles (id, data, updated_at) VALUES (:id, :data, :ts)",
                      {"id": profile_id, "data": json.dumps(data), "ts": ts})
 
@@ -321,23 +325,49 @@ class DB:
                           "ORDER BY created_at DESC, id DESC LIMIT 1", p=profile, j=job_id, k=kind)
         return dict(rows[0]) if rows else None
 
-    def update_job_fields(self, job_id: str, status: str | None = None, sponsorship: str | None = None,
-                          sponsorship_note: str | None = None) -> None:
-        """Set values by hand. Setting sponsorship locks it: later fetches never overwrite it."""
-        sets: list[str] = []
-        params: dict = {"job_id": job_id}
-        if status is not None:
-            sets.append("status = :status")
-            params["status"] = status
-        if sponsorship is not None:
-            sets += ["sponsorship = :sponsorship", "sponsorship_source = 'manual'"]
-            params["sponsorship"] = sponsorship
-        if sponsorship_note is not None:
-            sets.append("sponsorship_note = :note")
-            params["note"] = sponsorship_note
-        if not sets:
+    def set_job_state(self, profile: str, job_id: str, status: str | None = None, sponsorship: str | None = None,
+                      note: str | None = None, ts: str | None = None) -> None:
+        """One person's tracking of a job: only the fields given change. Others' tracking is untouched."""
+        values = {"status": status, "sponsorship": sponsorship, "note": note}
+        given = {k: v for k, v in values.items() if v is not None}
+        if not given:
             return
-        self.execute(f"UPDATE jobs SET {', '.join(sets)} WHERE id = :job_id", params)
+        updates = ", ".join(f"{k} = excluded.{k}" for k in given) + ", updated_at = excluded.updated_at"
+        self.execute(
+            "INSERT INTO user_job_state (profile, job_id, status, sponsorship, note, updated_at) "
+            "VALUES (:profile, :job_id, :status, :sponsorship, :note, :ts) "
+            f"ON CONFLICT (profile, job_id) DO UPDATE SET {updates}",
+            {"profile": profile, "job_id": job_id, "status": status or "new", "sponsorship": sponsorship,
+             "note": note or "", "ts": ts or _now()})
+
+    def digest_subscription(self, profile: str) -> dict | None:
+        rows = self.query("SELECT * FROM digest_subscriptions WHERE profile = :p", p=profile)
+        return dict(rows[0]) if rows else None
+
+    def set_digest_subscription(self, profile: str, email: str, enabled: bool, min_score: int, ts: str) -> None:
+        self.execute(
+            "INSERT INTO digest_subscriptions (profile, email, enabled, min_score, last_sent_at, updated_at) "
+            "VALUES (:p, :e, :on, :s, NULL, :ts) ON CONFLICT (profile) DO UPDATE SET email = excluded.email, "
+            "enabled = excluded.enabled, min_score = excluded.min_score, updated_at = excluded.updated_at",
+            {"p": profile, "e": email, "on": int(enabled), "s": int(min_score), "ts": ts})
+
+    def digest_subscriptions(self) -> list[dict]:
+        return [dict(r) for r in self.query("SELECT * FROM digest_subscriptions WHERE enabled = 1 ORDER BY profile")]
+
+    def mark_digest_sent(self, profile: str, ts: str) -> None:
+        self.execute("UPDATE digest_subscriptions SET last_sent_at = :ts WHERE profile = :p", {"p": profile, "ts": ts})
+
+    # Tables holding one person's data, and the column naming them. Jobs and company tags are shared.
+    PERSONAL_TABLES = (("user_job_state", "profile"), ("job_matches", "profile"), ("match_labels", "profile"),
+                       ("watched_companies", "profile"), ("outreach_drafts", "profile"), ("resume_uploads", "profile"),
+                       ("digest_subscriptions", "profile"), ("profiles", "id"))
+
+    def delete_person(self, profile: str) -> dict[str, int]:
+        """Delete everything stored for one person: profile, resume records, drafts, tracking, labels, scores and
+        companies they applied to. Returns rows deleted per table."""
+        with self.engine.begin() as conn:
+            return {table: conn.execute(text(f"DELETE FROM {table} WHERE {column} = :p"), {"p": profile}).rowcount
+                    for table, column in self.PERSONAL_TABLES}
 
     def bulk_set_sponsorship(self, job_ids: list[str], value: str) -> int:
         if job_ids:
@@ -358,7 +388,9 @@ class DB:
     ) -> list[dict]:
         sql = (
             "SELECT first_seen, posted_at, company, title, location, remote, department, experience, "
-            "sponsorship, source, notes, url, status, LENGTH(description) AS description_chars "
+            "sponsorship, source, notes, url, LENGTH(description) AS description_chars, "
+            "COALESCE((SELECT s.status FROM user_job_state s WHERE s.job_id = jobs.id AND s.profile = 'me'), 'new') "
+            "AS status "
             "FROM jobs "
             f"WHERE NOT {HIDDEN_DUPLICATE}"
         )

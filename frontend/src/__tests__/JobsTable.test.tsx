@@ -5,7 +5,7 @@ import type { Job, Meta } from "@/lib/api";
 
 const meta: Meta = {
   writes_locked: false,
-  fetch_enabled: true,
+  fetch_enabled: true, fetch_mode: "local", auth_mode: "single",
   experience: ["New grad", "Experienced", "Unclear"],
   sponsorship: ["Yes", "No", "Unknown"],
   status: { new: "New", saved: "Saved", applied: "Applied", skipped: "Skipped" },

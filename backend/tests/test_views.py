@@ -92,7 +92,7 @@ def test_sponsorship_edit_is_per_job_and_survives_refetch_and_reclassify(tmp_pat
     ], "2026-10-02T00:00:00+00:00")
     classify_all(db, CFG, tmp_path)
     classify_all(db, CFG, tmp_path, force=True)
-    after = {r["title"]: r for r in query_jobs(db)}
+    after = {r["title"]: r for r in query_jobs(db, profile="me")}
     assert after[ng["title"]]["sponsorship"] == "Yes"
     assert after[ng["title"]]["sponsorship_note"] == "recruiter said so"
     assert after[sr["title"]]["sponsorship"] == "No"  # the other IBM job is untouched (and still auto)
@@ -103,7 +103,8 @@ def test_status_edit_and_validation(tmp_path):
     db = mk(tmp_path)
     job = query_jobs(db)[0]
     assert apply_job_edits(db, {job["id"]: {"status": "Applied"}}) == 1
-    assert [r["status"] for r in query_jobs(db, status=["applied"])] == ["applied"]
+    assert [r["status"] for r in query_jobs(db, status=["applied"], profile="me")] == ["applied"]
+    assert query_jobs(db, status=["applied"], profile="u_friend") == []  # your tracking is yours alone
     for bad in ({"status": "Hired"}, {"sponsorship": "Maybe"}):
         try:
             apply_job_edits(db, {job["id"]: bad})
@@ -112,7 +113,7 @@ def test_status_edit_and_validation(tmp_path):
             pass
     # note-only edits do not lock sponsorship
     apply_job_edits(db, {job["id"]: {"sponsorship_note": "hmm"}})
-    assert query_jobs(db, status=["applied"])[0]["sponsorship_source"] == "auto"
+    assert query_jobs(db, status=["applied"], profile="me")[0]["sponsorship_source"] == "auto"
 
 
 def test_csv_has_columns_and_respects_the_filtered_rows(tmp_path):

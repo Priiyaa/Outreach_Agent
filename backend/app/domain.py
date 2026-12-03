@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 # Sources that fetch a company's own job board (full descriptions, authoritative).
 # Everything else (simplify, jobright) is a curated list that points at postings.
-DIRECT_SOURCES = ("greenhouse", "lever", "ashby", "workday")
+DIRECT_SOURCES = ("greenhouse", "lever", "ashby", "workday", "smartrecruiters", "workable")
 
 
 @dataclass

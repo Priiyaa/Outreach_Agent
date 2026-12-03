@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import FetchControl from "@/components/FetchControl";
 import NavLink from "@/components/NavLink";
 import Providers from "@/components/Providers";
-import UnlockControl from "@/components/UnlockControl";
+import AuthMenu from "@/components/AuthMenu";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -28,7 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <NavLink href="/profile">Profile</NavLink>
               </nav>
               <span className="flex-1" />
-              <UnlockControl />
+              <AuthMenu />
               <FetchControl />
             </div>
           </header>

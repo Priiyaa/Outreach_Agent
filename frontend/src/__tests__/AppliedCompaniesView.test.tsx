@@ -47,7 +47,7 @@ const job = {
 };
 const meta = {
   writes_locked: false,
-  fetch_enabled: true,
+  fetch_enabled: true, fetch_mode: "local", auth_mode: "single",
   experience: ["New grad"],
   sponsorship: ["Unknown"],
   status: { new: "New", saved: "Saved", applied: "Applied", skipped: "Skipped" },

@@ -45,12 +45,12 @@ def test_jobs_you_acted_on_are_never_folded_away(tmp_path):
                     "2026-11-30T00:00:00")
     classify_all(db, {}, tmp_path)
     seattle = db.query("SELECT id FROM jobs WHERE location = 'Seattle, WA'")[0]["id"]
-    db.execute("UPDATE jobs SET status = 'applied' WHERE id = :id", {"id": seattle})
+    db.set_job_state("me", seattle, status="applied")
     group_duplicates(db)
     rows = {r["location"]: r["also_in"] for r in query_jobs(db, cs_related_only=False)}
     # the one you applied to leads the group, and the untouched copies fold under it
     assert list(rows) == ["Seattle, WA"] and set(rows["Seattle, WA"].split("; ")) == {"Austin, TX", "Chicago, IL"}
-    db.execute("UPDATE jobs SET status = 'saved' WHERE location = 'Austin, TX'")
+    db.set_job_state("u_friend", db.query("SELECT id FROM jobs WHERE location = 'Austin, TX'")[0]["id"], status="saved")
     group_duplicates(db)  # a second job you acted on comes back as its own row
     rows = {r["location"]: r["also_in"] for r in query_jobs(db, cs_related_only=False)}
     assert rows == {"Seattle, WA": "Chicago, IL", "Austin, TX": ""}

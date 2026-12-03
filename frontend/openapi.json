@@ -40,6 +40,98 @@
         }
       }
     },
+    "/api/me": {
+      "get": {
+        "summary": "Who Am I",
+        "description": "Who the board thinks you are: signed in or not, and whether you own the board.",
+        "operationId": "who_am_i_api_me_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete My Data",
+        "description": "Delete everything stored for you: profile, resume records and text, drafts, tracking, labels, match scores and\ncompanies you applied to. Jobs themselves are shared and stay.",
+        "operationId": "delete_my_data_api_me_delete",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/check": {
       "get": {
         "summary": "Check Access",
@@ -297,6 +389,22 @@
               "default": "",
               "title": "Company"
             }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
           }
         ],
         "responses": {
@@ -324,7 +432,7 @@
       },
       "patch": {
         "summary": "Edit Jobs",
-        "description": "Body: {job_id: {status?, sponsorship?, sponsorship_note?}}. All-or-nothing: bad values reject the lot.",
+        "description": "Body: {job_id: {status?, sponsorship?, sponsorship_note?}}: your own tracking. All-or-nothing: bad values\nreject the lot.",
         "operationId": "edit_jobs_api_jobs_patch",
         "parameters": [
           {
@@ -571,6 +679,22 @@
               "default": "",
               "title": "Company"
             }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
           }
         ],
         "responses": {
@@ -664,7 +788,7 @@
     "/api/jobs/bulk-sponsorship": {
       "post": {
         "summary": "Bulk Sponsorship",
-        "description": "Set Sponsors? on every job matching the filters (not just the page on screen).",
+        "description": "Set Sponsors? for everyone on every job matching the filters (not just the page on screen). Owner only.",
         "operationId": "bulk_sponsorship_api_jobs_bulk_sponsorship_post",
         "parameters": [
           {
@@ -906,7 +1030,7 @@
     "/api/jobs/{job_id}/draft": {
       "get": {
         "summary": "Latest Draft",
-        "description": "The last draft of this kind for the job, or null. Locked like writes: a draft carries details of your resume.",
+        "description": "Your last draft of this kind for the job, or null. Locked like writes: a draft carries details of your resume.",
         "operationId": "latest_draft_api_jobs__job_id__draft_get",
         "parameters": [
           {
@@ -1048,6 +1172,24 @@
       "get": {
         "summary": "Get Profile",
         "operationId": "get_profile_api_profile_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1058,12 +1200,22 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       },
       "put": {
         "summary": "Save Profile",
-        "description": "Save the profile and re-rank every job against it.",
+        "description": "Save your profile and re-rank every job against it.",
         "operationId": "save_profile_api_profile_put",
         "parameters": [
           {
@@ -1178,7 +1330,7 @@
     "/api/resumes/{upload_id}/sections": {
       "get": {
         "summary": "Get Resume Sections",
-        "description": "The stored resume text as sections, to review and edit. Locked: it is the person's resume.",
+        "description": "Your stored resume text as sections, to review and edit. Locked: it is your resume.",
         "operationId": "get_resume_sections_api_resumes__upload_id__sections_get",
         "parameters": [
           {
@@ -1300,17 +1452,45 @@
         "summary": "List Watched",
         "description": "Companies you applied to, with their open matching jobs and how many are new this week.",
         "operationId": "list_watched_api_watched_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/WatchedCompany"
                   },
-                  "type": "array",
                   "title": "Response List Watched Api Watched Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1373,9 +1553,158 @@
         }
       }
     },
+    "/api/digest": {
+      "get": {
+        "summary": "Get Digest",
+        "operationId": "get_digest_api_digest_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestSettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Digest",
+        "description": "Turn your daily email on or off. It goes to your own sign-in address; a one-person board gives one.",
+        "operationId": "set_digest_api_digest_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DigestUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestSettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/digest/preview": {
+      "get": {
+        "summary": "Preview Digest",
+        "description": "What your next email would hold right now (nothing is sent).",
+        "operationId": "preview_digest_api_digest_preview_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/fetch": {
       "post": {
         "summary": "Start Fetch",
+        "description": "Start a fetch: on this server, or (where this server can't) the GitHub Actions fetch.",
         "operationId": "start_fetch_api_fetch_post",
         "parameters": [
           {
@@ -1450,6 +1779,116 @@
           "value"
         ],
         "title": "BulkSponsorship"
+      },
+      "Deleted": {
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "title": "Deleted"
+          },
+          "tables": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Tables"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted",
+          "tables"
+        ],
+        "title": "Deleted"
+      },
+      "DigestPreview": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "jobs": {
+            "type": "integer",
+            "title": "Jobs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "text",
+          "jobs"
+        ],
+        "title": "DigestPreview"
+      },
+      "DigestSettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "email": {
+            "type": "string",
+            "title": "Email",
+            "default": ""
+          },
+          "min_score": {
+            "type": "integer",
+            "maximum": 95.0,
+            "minimum": 50.0,
+            "title": "Min Score",
+            "default": 70
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "sending_ready": {
+            "type": "boolean",
+            "title": "Sending Ready",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "DigestSettings",
+        "description": "Your daily email of new strong matches."
+      },
+      "DigestUpdate": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email",
+            "default": ""
+          },
+          "min_score": {
+            "type": "integer",
+            "maximum": 95.0,
+            "minimum": 50.0,
+            "title": "Min Score",
+            "default": 70
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DigestUpdate"
       },
       "DraftRequest": {
         "properties": {
@@ -1538,6 +1977,11 @@
             "type": "boolean",
             "title": "Results Ready",
             "default": false
+          },
+          "link": {
+            "type": "string",
+            "title": "Link",
+            "default": ""
           }
         },
         "type": "object",
@@ -1906,6 +2350,34 @@
         "type": "object",
         "title": "MatchLabel"
       },
+      "Me": {
+        "properties": {
+          "signed_in": {
+            "type": "boolean",
+            "title": "Signed In"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email",
+            "default": ""
+          },
+          "is_owner": {
+            "type": "boolean",
+            "title": "Is Owner",
+            "default": false
+          },
+          "auth_mode": {
+            "type": "string",
+            "title": "Auth Mode",
+            "default": "single"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signed_in"
+        ],
+        "title": "Me"
+      },
       "Meta": {
         "properties": {
           "experience": {
@@ -1936,6 +2408,16 @@
           "fetch_enabled": {
             "type": "boolean",
             "title": "Fetch Enabled"
+          },
+          "fetch_mode": {
+            "type": "string",
+            "title": "Fetch Mode",
+            "default": "local"
+          },
+          "auth_mode": {
+            "type": "string",
+            "title": "Auth Mode",
+            "default": "single"
           }
         },
         "type": "object",

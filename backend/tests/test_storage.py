@@ -33,7 +33,7 @@ def test_listed_jobs_stay_open_and_missing_ones_close(tmp_path):
     db = DB(tmp_path / "t.db")
     first = [job(1, "Software Engineer"), job(2, "Backend Engineer")]
     db.record_board("greenhouse", "acme", first, "2026-11-17T00:00:00")
-    db.execute("UPDATE jobs SET status = 'applied' WHERE ext_id = '1'")
+    db.set_job_state("me", db.query("SELECT id FROM jobs WHERE ext_id = '1'")[0]["id"], status="applied")
     # Next run: job 1 is still listed but too old to store again; job 2 is gone; a non-tech job is new.
     listed = [job(1, "Software Engineer", posted="2026-10-01"), job(9, "Nurse", description="Care.")]
     kept = jobs_worth_storing(listed, 7, TODAY)
@@ -56,8 +56,8 @@ def test_prune_removes_closed_and_old_untracked_jobs(tmp_path):
         job(6, "Nurse", description="Care."),             # fresh but not tech: goes with --full
     ], "2026-11-17T00:00:00")
     db.execute("UPDATE jobs SET closed_at = 'x' WHERE ext_id = '3'")
-    db.execute("UPDATE jobs SET status = 'applied' WHERE ext_id = '4'")
-    db.execute("UPDATE jobs SET status = 'saved' WHERE ext_id = '5'")
+    db.set_job_state("me", db.query("SELECT id FROM jobs WHERE ext_id = '4'")[0]["id"], status="applied")
+    db.set_job_state("u_friend", db.query("SELECT id FROM jobs WHERE ext_id = '5'")[0]["id"], status="saved")  # anyone's
     db.execute("INSERT INTO job_matches (profile, job_id, score, reasons, scored_at) SELECT 'me', id, 50, '', 't' FROM jobs")
 
     dry = prune_database(db, 7, full=True, dry_run=True, today=TODAY)

@@ -42,7 +42,9 @@ def jobs_worth_storing(jobs, days: int = RETENTION_DAYS, today: date | None = No
 
 
 # Saved or applied jobs, and jobs you labelled for tuning the ranking, are never removed.
-_UNTRACKED = "status NOT IN ('saved', 'applied') AND id NOT IN (SELECT job_id FROM match_labels)"
+# Anyone's: a job someone saved, applied to or labelled is kept for everyone.
+_UNTRACKED = ("id NOT IN (SELECT job_id FROM user_job_state WHERE status IN ('saved', 'applied')) "
+              "AND id NOT IN (SELECT job_id FROM match_labels)")
 _OLD = "COALESCE(NULLIF(posted_at, ''), first_seen) < :cutoff"
 
 

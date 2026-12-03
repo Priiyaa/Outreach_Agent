@@ -1,5 +1,6 @@
 requests>=2.31
 anthropic>=0.125  # Claude for outreach drafts, when someone brings an Anthropic key
+pyjwt[crypto]>=2.8  # verifies Neon Auth sign-in tokens (EdDSA)
 pyyaml>=6.0
 sqlalchemy>=2.0
 alembic>=1.13

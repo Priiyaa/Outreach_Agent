@@ -4,11 +4,26 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { api } from "@/lib/api";
 import CompanyJobs from "./CompanyJobs";
+import SignInPrompt from "./SignInPrompt";
+import { useSignedIn } from "@/lib/auth/useSignedIn";
 
-const SOURCE_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday" };
+const SOURCE_NAMES: Record<string, string> = {
+  greenhouse: "Greenhouse",
+  lever: "Lever",
+  ashby: "Ashby",
+  workday: "Workday",
+  smartrecruiters: "SmartRecruiters",
+  workable: "Workable",
+};
 
 /** Companies you applied to. Their careers pages are checked on every fetch; new matching postings are listed here. */
 export default function AppliedCompaniesView() {
+  const who = useSignedIn();
+  if (who.enabled && !who.signedIn) return who.pending ? null : <SignInPrompt what="companies you applied to" />;
+  return <YourCompanies />;
+}
+
+function YourCompanies() {
   const queryClient = useQueryClient();
   const companies = useQuery({ queryKey: ["watched"], queryFn: api.watched });
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -85,7 +100,7 @@ export default function AppliedCompaniesView() {
                       ) : (
                         <span
                           className="text-zinc-500"
-                          title="Its careers site isn't one the app can read (Greenhouse, Lever, Ashby or Workday)."
+                          title="Its careers site isn't one the app can read (Greenhouse, Lever, Ashby, Workday, SmartRecruiters or Workable)."
                         >
                           Not automatically
                         </span>

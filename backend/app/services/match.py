@@ -153,10 +153,21 @@ def profile_to_dict(profile: Profile) -> dict:
     return {k: getattr(profile, k) for k in Profile.__dataclass_fields__}
 
 
-def load_active_profile(db, root: str | Path) -> Optional[Profile]:
-    """The profile saved from the board if there is one, else PROFILE_YAML / config/profile.yaml."""
-    saved = db.saved_profile()
-    return profile_from_dict(saved) if saved else load_profile(root)
+def load_active_profile(db, root: str | Path, profile_id: str = "me") -> Optional[Profile]:
+    """A person's profile saved from the board. For the board's owner ("me"), PROFILE_YAML / config/profile.yaml
+    stands in when none has been saved. Anyone else has none until they upload a resume."""
+    saved = db.saved_profile(profile_id)
+    if saved:
+        return profile_from_dict({**saved, "id": profile_id})
+    return load_profile(root) if profile_id == "me" else None
+
+
+def all_profiles(db, root: str | Path) -> list[Profile]:
+    """Every person's profile (the owner's from the config file when not saved), for re-ranking after a fetch."""
+    profiles = {p["id"]: profile_from_dict(p) for p in db.saved_profiles() if p.get("id")}
+    if "me" not in profiles and (owner := load_profile(root)) is not None:
+        profiles["me"] = owner
+    return list(profiles.values())
 
 
 def role_family(title: str) -> str:

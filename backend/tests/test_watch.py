@@ -101,7 +101,7 @@ def test_api_filter_flag_and_unwatch(tmp_path):
 def test_board_counts_the_other_roles_you_applied_to_at_the_company(tmp_path):
     db = make(tmp_path)
     apply_job_edits(db, {ids(db)["Software Engineer@Zed"]: {"status": "applied"}})
-    rows = {r["title"]: r for r in query_jobs(db, cs_related_only=False) if r["company"] == "Zed"}
+    rows = {r["title"]: r for r in query_jobs(db, cs_related_only=False, profile="me") if r["company"] == "Zed"}
     assert rows["Backend Engineer"]["applied_elsewhere"] == 1  # you applied to a different Zed role, not this one
     assert rows["Software Engineer"]["applied_elsewhere"] == 0  # the applied one doesn't count itself
 

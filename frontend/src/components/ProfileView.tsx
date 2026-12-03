@@ -5,6 +5,10 @@ import { useRef, useState, type ReactNode } from "react";
 import { api, type Profile, type ResumeUpload } from "@/lib/api";
 import { setResumeSections } from "@/lib/browserStore";
 import AISettingsCard from "./AISettingsCard";
+import SignInPrompt from "./SignInPrompt";
+import YourDataCard from "./YourDataCard";
+import DigestCard from "./DigestCard";
+import { useSignedIn } from "@/lib/auth/useSignedIn";
 import ResumeTextEditor from "./ResumeTextEditor";
 
 const ROLE_LABELS: Record<string, string> = {
@@ -93,6 +97,12 @@ function Toggle({
 }
 
 export default function ProfileView() {
+  const who = useSignedIn();
+  if (who.enabled && !who.signedIn) return who.pending ? null : <SignInPrompt what="your profile" />;
+  return <YourProfile />;
+}
+
+function YourProfile() {
   const queryClient = useQueryClient();
   const state = useQuery({ queryKey: ["profile"], queryFn: api.profile });
   const [draft, setDraft] = useState<Profile | null>(null);
@@ -478,6 +488,10 @@ export default function ProfileView() {
       </Section>
 
       <AISettingsCard />
+
+      <DigestCard />
+
+      <YourDataCard />
 
       <div className="sticky bottom-4 z-10">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95">

@@ -3,8 +3,11 @@ name: Daily fetch
 # Needs the repository secret DATABASE_URL. GEMINI_API_KEY is optional.
 on:
   schedule:
-    - cron: "0 12 * * *"      # every day at 12:00 UTC
-  workflow_dispatch:           # also runnable by hand from the Actions tab
+    # Twice a day, so postings are at most ~12 hours old. Off the hour on purpose: GitHub delays scheduled runs at :00
+    # the most (runs set for 12:00 were starting 7 to 13 hours late).
+    - cron: "17 11 * * *"     # 11:17 UTC (6:17 am Eastern)
+    - cron: "17 23 * * *"     # 23:17 UTC (6:17 pm Eastern)
+  workflow_dispatch:           # also runnable by hand from the Actions tab, or from the board's Fetch button
 
 concurrency:
   group: fetch
@@ -21,6 +24,12 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       PROFILE_YAML: ${{ secrets.PROFILE_YAML }}  # your config/profile.yaml contents; optional
+      # Daily email of new matches (optional): SMTP login, e.g. smtp.gmail.com + a Gmail app password
+      SMTP_HOST: ${{ secrets.SMTP_HOST }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+      DIGEST_FROM: ${{ secrets.DIGEST_FROM }}
+      BOARD_URL: ${{ secrets.BOARD_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,4 +45,6 @@ jobs:
       - run: python -m app.cli llm-classify
       - name: Re-rank jobs for your profile (the one saved on the board, else PROFILE_YAML; skipped if neither)
         run: python -m app.cli match --top 0
+      - name: Daily email of new matches (once a day per person; skipped when email isn't set up)
+        run: python -m app.cli digest
       - run: python -m app.cli stats

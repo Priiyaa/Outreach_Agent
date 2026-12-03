@@ -4,7 +4,13 @@ import type { Meta } from "@/lib/api";
 import type { Filters } from "@/lib/filters";
 
 type ListKey = "experience" | "sponsorship" | "status";
-type Props = { meta: Meta | undefined; filters: Filters; onChange: (next: Filters) => void };
+type Props = {
+  meta: Meta | undefined;
+  filters: Filters;
+  onChange: (next: Filters) => void;
+  /** Signed in (or a one-person board): show the filters about you (match, status, companies you applied to). */
+  personal?: boolean;
+};
 
 function CheckGroup({
   legend,
@@ -30,10 +36,9 @@ function CheckGroup({
   );
 }
 
-const input =
-  "w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1.5 text-sm dark:border-zinc-700";
+const input = "w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1.5 text-sm dark:border-zinc-700";
 
-export default function FilterPanel({ meta, filters, onChange }: Props) {
+export default function FilterPanel({ meta, filters, onChange, personal = true }: Props) {
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => onChange({ ...filters, [key]: value });
   const same = (values: string[]): [string, string][] => values.map((v) => [v, v]);
   const all = (key: ListKey): string[] => (meta ? (key === "status" ? Object.keys(meta.status) : meta[key]) : []);
@@ -49,30 +54,34 @@ export default function FilterPanel({ meta, filters, onChange }: Props) {
   return (
     <aside className="w-full shrink-0 space-y-5 md:w-64">
       <div className="space-y-2">
-        <label className="flex items-center justify-between gap-2 text-sm font-semibold">
-          Sort
-          <select
-            className={`${input} w-40`}
-            value={filters.sort}
-            onChange={(e) => set("sort", e.target.value as Filters["sort"])}
-          >
-            <option value="match">Best match for me</option>
-            <option value="newest">Newest first</option>
-          </select>
-        </label>
-        <label className="flex items-center justify-between gap-2 text-sm">
-          Minimum match
-          <select
-            className={`${input} w-40`}
-            value={filters.minScore}
-            onChange={(e) => set("minScore", Number(e.target.value))}
-          >
-            <option value={0}>Any</option>
-            <option value={60}>60+ (decent)</option>
-            <option value={70}>70+ (strong)</option>
-            <option value={80}>80+ (best)</option>
-          </select>
-        </label>
+        {personal && (
+          <>
+            <label className="flex items-center justify-between gap-2 text-sm font-semibold">
+              Sort
+              <select
+                className={`${input} w-40`}
+                value={filters.sort}
+                onChange={(e) => set("sort", e.target.value as Filters["sort"])}
+              >
+                <option value="match">Best match for me</option>
+                <option value="newest">Newest first</option>
+              </select>
+            </label>
+            <label className="flex items-center justify-between gap-2 text-sm">
+              Minimum match
+              <select
+                className={`${input} w-40`}
+                value={filters.minScore}
+                onChange={(e) => set("minScore", Number(e.target.value))}
+              >
+                <option value={0}>Any</option>
+                <option value={60}>60+ (decent)</option>
+                <option value={70}>70+ (strong)</option>
+                <option value={80}>80+ (best)</option>
+              </select>
+            </label>
+          </>
+        )}
         <input
           className={input}
           placeholder="Search title or company"
@@ -98,9 +107,26 @@ export default function FilterPanel({ meta, filters, onChange }: Props) {
       </div>
       {meta && (
         <>
-          <CheckGroup legend="Experience" options={same(meta.experience)} selected={shown("experience")} onToggle={toggle("experience")} />
-          <CheckGroup legend="Sponsors visas?" options={same(meta.sponsorship)} selected={shown("sponsorship")} onToggle={toggle("sponsorship")} />
-          <CheckGroup legend="Status" options={Object.entries(meta.status)} selected={shown("status")} onToggle={toggle("status")} />
+          <CheckGroup
+            legend="Experience"
+            options={same(meta.experience)}
+            selected={shown("experience")}
+            onToggle={toggle("experience")}
+          />
+          <CheckGroup
+            legend="Sponsors visas?"
+            options={same(meta.sponsorship)}
+            selected={shown("sponsorship")}
+            onToggle={toggle("sponsorship")}
+          />
+          {personal && (
+            <CheckGroup
+              legend="Status"
+              options={Object.entries(meta.status)}
+              selected={shown("status")}
+              onToggle={toggle("status")}
+            />
+          )}
         </>
       )}
       <div className="space-y-1 text-sm">
@@ -113,12 +139,14 @@ export default function FilterPanel({ meta, filters, onChange }: Props) {
             ["watched", "Only companies I applied to"],
             ["yc", "YC startups only"],
           ] as const
-        ).map(([key, label]) => (
-          <label key={key} className="flex items-center gap-2">
-            <input type="checkbox" checked={filters[key]} onChange={(e) => set(key, e.target.checked)} />
-            {label}
-          </label>
-        ))}
+        )
+          .filter(([key]) => personal || key !== "watched")
+          .map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2">
+              <input type="checkbox" checked={filters[key]} onChange={(e) => set(key, e.target.checked)} />
+              {label}
+            </label>
+          ))}
       </div>
     </aside>
   );

@@ -19,7 +19,7 @@ from .db.transfer import copy_database
 from .services.ats_urls import parse_ats_url
 from .services.classify import classify_all
 from .services.llm import get_classifier, load_env_key, run_llm_stage
-from .services.match import load_active_profile, profile_to_dict, score_all
+from .services.match import all_profiles, load_active_profile, profile_to_dict, score_all
 from .services.storage import RETENTION_DAYS, jobs_worth_storing, prune_database
 from .services.tune import evaluate as tune_evaluate
 from .services.watch import sync_watched, watched_summary, watched_targets
@@ -91,13 +91,15 @@ def fetch_all(cfg: dict, targets: list[tuple[str, dict]]):
 def with_saved_descriptions(db, targets: list[tuple[str, dict]], fresh_days: int | None = None) -> list[tuple[str, dict]]:
     """Tell each Workday board which postings already have a description saved (and their full location), and how
     recent a posting must be to be stored, so only new, recent postings cost the extra request for a description."""
-    if not any(source == "workday" for source, _ in targets):
+    detailed = ("workday", "smartrecruiters")  # sources that need one extra request per description
+    if not any(source in detailed for source, _ in targets):
         return targets
-    known: dict[str, dict[str, str]] = {}
-    for r in db.query("SELECT board, ext_id, location FROM jobs WHERE source = 'workday' AND description != ''"):
-        known.setdefault(r["board"], {})[r["ext_id"]] = r["location"]
-    return [(source, {**entry, "known": known.get(entry["slug"], {}), "fresh_days": fresh_days}
-             if source == "workday" else entry)
+    known: dict[tuple[str, str], dict[str, str]] = {}
+    for r in db.query("SELECT source, board, ext_id, location FROM jobs "
+                      "WHERE source IN ('workday', 'smartrecruiters') AND description != ''"):
+        known.setdefault((r["source"], r["board"]), {})[r["ext_id"]] = r["location"]
+    return [(source, {**entry, "known": known.get((source, entry["slug"]), {}), "fresh_days": fresh_days}
+             if source in detailed else entry)
             for source, entry in targets]
 
 
@@ -182,7 +184,7 @@ def print_classification(db, cfg: dict, force: bool, on_stage=_no_stage) -> None
 
 
 def print_watched(db) -> None:
-    """Fresh matching postings at companies you applied to."""
+    """Fresh matching postings at companies the board's owner applied to."""
     profile = load_active_profile(db, ROOT)
     if profile is None:
         return
@@ -193,30 +195,41 @@ def print_watched(db) -> None:
 
 
 def print_matches(db, top: int = 0) -> None:
-    """Re-score jobs against the active profile (saved from the board, else PROFILE_YAML / config/profile.yaml).
-    Skipped when there is none."""
-    profile = load_active_profile(db, ROOT)
-    if profile is None:
-        return
-    result = score_all(db, profile)
-    print(f"Matched against profile '{profile.id}': {result['scored']} jobs scored "
-          f"({result['strong']} scored 70+), {result['ineligible']} hidden as not a fit (too senior, no sponsorship ...).")
-    if top:
-        rows = db.query(
-            "SELECT m.score, m.reasons, j.company, j.title, j.location FROM job_matches m JOIN jobs j ON j.id = m.job_id "
-            "WHERE m.profile = :p ORDER BY m.score DESC, j.first_seen DESC LIMIT :n", p=profile.id, n=top,
-        )
-        for r in rows:
-            print(f"  {r['score']:>3}  {r['company']} | {r['title'][:60]} | {r['location'][:30]}\n       {r['reasons']}")
+    """Re-score jobs against every person's profile (the owner's from PROFILE_YAML / config/profile.yaml when not
+    saved on the board). Skipped when there is none."""
+    for profile in all_profiles(db, ROOT):
+        result = score_all(db, profile)
+        print(f"Matched against profile '{profile.id}': {result['scored']} jobs scored ({result['strong']} scored 70+), "
+              f"{result['ineligible']} hidden as not a fit (too senior, no sponsorship ...).")
+        if top:
+            rows = db.query(
+                "SELECT m.score, m.reasons, j.company, j.title, j.location FROM job_matches m JOIN jobs j ON j.id = m.job_id "
+                "WHERE m.profile = :p ORDER BY m.score DESC, j.first_seen DESC LIMIT :n", p=profile.id, n=top,
+            )
+            for r in rows:
+                print(f"  {r['score']:>3}  {r['company']} | {r['title'][:60]} | {r['location'][:30]}\n       {r['reasons']}")
 
 
 def cmd_match(args, cfg: dict) -> None:
     db = open_db(cfg["db_path"], ROOT)
-    if load_active_profile(db, ROOT) is None:
+    if not all_profiles(db, ROOT):
         print("No profile yet: upload a resume on the board's Profile page, or copy config/profile.example.yaml "
               "to config/profile.yaml and fill it in.")
         return
     print_matches(db, top=args.top)
+
+
+def cmd_digest(args, cfg: dict) -> None:
+    """Send the daily email to everyone who turned it on and has new strong matches (at most once a day each)."""
+    from .core.config import settings
+    from .services.digest import run_digests, sending_ready
+
+    if not sending_ready(settings):
+        print("Daily email isn't set up (SMTP_HOST and SMTP_USER or DIGEST_FROM): nothing sent.")
+        return
+    counts = run_digests(open_db(cfg["db_path"], ROOT), settings)
+    print(f"Daily email: {counts['sent']} sent, {counts['empty']} had nothing new, {counts['waiting']} already sent "
+          f"today, {counts['failed']} failed (retried next run).")
 
 
 def cmd_classify(args, cfg: dict) -> None:
@@ -255,14 +268,24 @@ def cmd_discover_yc(args, cfg: dict) -> None:
 
 
 def cmd_discover(args, cfg: dict) -> None:
-    """Find Greenhouse/Lever/Ashby/Workday boards in saved job links that aren't in companies.yaml yet."""
+    """Find company boards (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable) in saved job links that
+    aren't in companies.yaml yet, and add them to companies.discovered.yaml."""
     db = open_db(cfg["db_path"], ROOT)
     manual = {
         (source, e["slug"].lower())
         for source, entries in load_yaml("companies.yaml").items()
         for e in entries or []
     }
+    # Boards found on earlier runs are kept: old job links are deleted after 7 days, so the links in the database
+    # are only a recent sample, and rebuilding the list from them alone would drop most boards.
+    path = ROOT / "config" / "companies.discovered.yaml"
+    earlier = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
     found: dict[tuple[str, str], dict] = {}
+    for source, entries in (earlier or {}).items():
+        for e in entries or []:
+            if (source, e["slug"].lower()) not in manual:
+                found.setdefault((source, e["slug"].lower()), dict(e))
+    before = len(found)
     for row in db.query("SELECT company, url FROM jobs"):
         hit = parse_ats_url(row["url"])
         if not hit:
@@ -271,23 +294,22 @@ def cmd_discover(args, cfg: dict) -> None:
         key = (source, slug.lower())
         if key not in manual and key not in found:
             found[key] = {"name": row["company"] or slug, "slug": slug}
-    if not found:
-        print("No new Greenhouse/Lever/Ashby/Workday boards found in the saved job links.")
+    if len(found) == before:
+        print("No new boards found in the saved job links.")
         return
     by_source: dict[str, list[dict]] = {}
     for (source, _), entry in sorted(found.items()):
         by_source.setdefault(source, []).append(entry)
     header = (
         "# Auto-generated by `python -m app.cli discover` from job links in the curated lists.\n"
-        "# Rewritten on every run: move any entry you want to keep into companies.yaml.\n"
+        "# Each run adds the boards it finds and keeps the ones found before.\n"
     )
-    path = ROOT / "config" / "companies.discovered.yaml"
     path.write_text(
         header + yaml.safe_dump(by_source, sort_keys=True, default_flow_style=None, allow_unicode=True),
         encoding="utf-8",
     )
     counts = ", ".join(f"{len(v)} {k}" for k, v in sorted(by_source.items()))
-    print(f"Found {len(found)} new boards ({counts}); wrote {path.name}.")
+    print(f"Found {len(found) - before} new boards; {len(found)} in all ({counts}); wrote {path.name}.")
     print("Next: `check` to confirm they resolve, then `fetch` to pull their full job descriptions.")
 
 
@@ -483,6 +505,7 @@ def main(argv: list[str] | None = None) -> None:
     classify.add_argument("--all", action="store_true", help="redo every job, not just unclassified ones")
     sub.add_parser("discover", help="turn job links in saved jobs into new company boards to fetch")
     sub.add_parser("discover-yc", help="find the job boards of hiring YC startups (writes companies.yc.yaml)")
+    sub.add_parser("digest", help="send the daily email of new strong matches to everyone who turned it on")
     tune = sub.add_parser("tune", help="check the ranking against your good/bad labels and tune its weights")
     tune.add_argument("--apply", action="store_true", help="save the tuned weights to your profile and re-rank")
     sub.add_parser("stats", help="show what's in the database")
@@ -506,7 +529,7 @@ def main(argv: list[str] | None = None) -> None:
     commands = {
         "fetch": cmd_fetch, "classify": cmd_classify, "check": cmd_check, "export": cmd_export,
         "discover": cmd_discover, "discover-yc": cmd_discover_yc, "stats": cmd_stats, "llm-classify": cmd_llm_classify,
-        "sample": cmd_sample, "eval": cmd_eval, "copy-db": cmd_copy_db, "match": cmd_match, "prune": cmd_prune, "tune": cmd_tune,
+        "sample": cmd_sample, "eval": cmd_eval, "copy-db": cmd_copy_db, "match": cmd_match, "prune": cmd_prune, "tune": cmd_tune, "digest": cmd_digest,
     }
     commands[args.command](args, cfg)
 

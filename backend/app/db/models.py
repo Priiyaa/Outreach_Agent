@@ -121,17 +121,33 @@ class ProfileRow(Base):
 
 
 class WatchedCompanyRow(Base):
-    """Companies whose boards the fetch keeps checking, added when a job there is marked applied (services.watch).
+    """Companies a person applied to, whose boards the fetch keeps checking (services.watch). Per person: `profile`.
     board is "" when the company's career site isn't one the app can read (only its name is kept)."""
 
     __tablename__ = "watched_companies"
 
+    profile: Mapped[str] = mapped_column(Text, primary_key=True)
     company_key: Mapped[str] = mapped_column(Text, primary_key=True)
     source: Mapped[str] = mapped_column(Text, primary_key=True, default="", server_default="")
     board: Mapped[str] = mapped_column(Text, primary_key=True, default="", server_default="")
     name: Mapped[str] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(Text, default="applied", server_default="applied")
     added_at: Mapped[str] = mapped_column(Text)
+
+
+class UserJobStateRow(Base):
+    """One person's tracking of one job: status (new/saved/applied/skipped), their own answer to "Sponsors?"
+    (NULL = the job's label), and their note. No row = untouched ("new")."""
+
+    __tablename__ = "user_job_state"
+    __table_args__ = (Index("idx_user_job_state_job", "job_id"), Index("idx_user_job_state_status", "profile", "status"))
+
+    profile: Mapped[str] = mapped_column(Text, primary_key=True)
+    job_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[str] = mapped_column(Text, default="new", server_default="new")
+    sponsorship: Mapped[Optional[str]] = mapped_column(Text)
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    updated_at: Mapped[str] = mapped_column(Text)
 
 
 class CompanyTagRow(Base):
@@ -193,3 +209,16 @@ class OutreachDraftRow(Base):
     body: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[str] = mapped_column(Text)
+
+
+class DigestSubscriptionRow(Base):
+    """A person who asked for the daily email of new strong matches (services/digest.py). Off = enabled 0."""
+
+    __tablename__ = "digest_subscriptions"
+
+    profile: Mapped[str] = mapped_column(Text, primary_key=True)
+    email: Mapped[str] = mapped_column(Text)
+    enabled: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    min_score: Mapped[int] = mapped_column(Integer, default=70, server_default="70")
+    last_sent_at: Mapped[Optional[str]] = mapped_column(Text)
+    updated_at: Mapped[str] = mapped_column(Text)
