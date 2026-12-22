@@ -86,8 +86,9 @@ def check_access():
 @router.get("/jobs", response_model=schemas.JobsPage)
 def list_jobs(filters: JobFilters = Depends(), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
               db: DB = Depends(get_db)):
-    stats = schemas.JobStats(**job_stats(db, **filters.kwargs))
-    rows = query_jobs(db, limit=limit, offset=offset, sort=filters.sort, **filters.kwargs)
+    with db.reading() as reader:  # counts and rows on one connection: one connection check, not two
+        stats = schemas.JobStats(**job_stats(reader, **filters.kwargs))
+        rows = query_jobs(reader, limit=limit, offset=offset, sort=filters.sort, **filters.kwargs)
     return schemas.JobsPage(stats=stats, limit=limit, offset=offset, rows=rows)
 
 

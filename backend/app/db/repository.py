@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -66,6 +67,19 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class _Reader:
+    """Reads on one open connection (see DB.reading)."""
+
+    def __init__(self, conn) -> None:
+        self._conn = conn
+
+    def query(self, sql: str, **params) -> list[RowMapping]:
+        return list(self._conn.execute(text(sql), params).mappings())
+
+    def scalar(self, sql: str, **params):
+        return self._conn.execute(text(sql), params).scalar()
+
+
 class DB:
     """All database access. Takes a SQLite file path or a SQLAlchemy URL, so the same code runs locally on
     SQLite and in production on Postgres. Raw SQL goes through `query`/`scalar` with named :params."""
@@ -79,18 +93,36 @@ class DB:
         self.engine: Engine = create_engine(
             url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {}, pool_pre_ping=True
         )
+        # Reads get their own pool whose connections are in autocommit from the start: no BEGIN before a read and
+        # no ROLLBACK after it, which on Postgres are a network round trip each. (Switching a pooled connection
+        # into autocommit per checkout costs round trips of its own, hence a separate pool.) SQLite has no
+        # network cost, and a second engine on an in-memory database would be a different database.
+        self.read_engine: Engine = self.engine
+        if self.engine.dialect.name == "postgresql":
+            self.read_engine = create_engine(url, pool_pre_ping=True, isolation_level="AUTOCOMMIT")
         if self.engine.dialect.name == "sqlite":
             Base.metadata.create_all(self.engine)  # local convenience; Postgres schema comes from Alembic
 
     # ---- plumbing -------------------------------------------------------------------------------
 
+    # A read is one statement, so it needs no transaction around it (see read_engine). Writes go through `execute`.
+    def _read_conn(self):
+        return self.read_engine.connect()
+
     def query(self, sql: str, **params) -> list[RowMapping]:
-        with self.engine.connect() as conn:
+        with self._read_conn() as conn:
             return list(conn.execute(text(sql), params).mappings())
 
     def scalar(self, sql: str, **params):
-        with self.engine.connect() as conn:
+        with self._read_conn() as conn:
             return conn.execute(text(sql), params).scalar()
+
+    @contextmanager
+    def reading(self):
+        """Several reads on one pooled connection, e.g. a page's counts and its rows: the connection check
+        (pool_pre_ping) is paid once instead of once per query. Yields an object with `query` and `scalar`."""
+        with self._read_conn() as conn:
+            yield _Reader(conn)
 
     def execute(self, sql: str, params: dict | list[dict] | None = None) -> int:
         """Run one write (or the same write for a list of param dicts) in its own transaction."""

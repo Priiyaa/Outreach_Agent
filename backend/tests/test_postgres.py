@@ -119,3 +119,18 @@ def test_each_persons_tracking_and_the_daily_email_on_postgres(db):
     assert db.digest_subscriptions()[0]["email"] == "alex@example.com"
     new_matches(db, "u_alex", datetime.now(timezone.utc) - timedelta(days=1), 0)
     assert db.delete_person("u_alex")["user_job_state"] == 1
+
+
+def test_reads_use_an_autocommit_pool_and_see_committed_writes(db):
+    """Reads skip BEGIN/ROLLBACK (a network round trip each) by using their own autocommit pool."""
+    db, tmp_path = db
+    assert db.read_engine is not db.engine
+    with db.read_engine.connect() as conn:
+        assert conn.connection.dbapi_connection.autocommit is True
+    with db.engine.connect() as conn:  # writes keep real transactions
+        assert conn.connection.dbapi_connection.autocommit is False
+    seed(db, tmp_path)
+    with db.reading() as reader:  # one connection for several reads
+        assert reader.scalar("SELECT COUNT(*) FROM jobs") == 3
+        rows = query_jobs(reader, limit=10, us_only=False, cs_related_only=False)
+    assert {r["id"] for r in rows} == {r["id"] for r in query_jobs(db, limit=10, us_only=False, cs_related_only=False)}
