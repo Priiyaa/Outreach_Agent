@@ -25,7 +25,7 @@ Both of the first two append every run to the bottom of this file (date, git com
 - One request made **8 round trips** to Neon but needed 2: each of its two queries took its own pooled connection, and each connection did a liveness check (`pool_pre_ping`), `BEGIN`, the query, then `ROLLBACK`.
 - Neon is in AWS us-east-2 (Ohio). `render.yaml` sets no region, so the API most likely runs in Render's default region, Oregon (check in the Render dashboard). At about 50 ms per round trip, 8 trips ≈ 400 ms, which is what production shows.
 
-**The fix (local, not deployed yet):**
+**The fix (deployed 21 Dec 2026, commit `68756d4`):**
 
 1. Reads use a separate connection pool that is in autocommit from the start, so there's no `BEGIN`/`ROLLBACK` around a single `SELECT`. (Switching an existing connection into autocommit per request cost about 2 extra round trips, which is why the pool is separate.)
 2. The job list runs its counts query and its rows query on one connection, so the liveness check happens once instead of twice.
@@ -42,7 +42,17 @@ The result is 3 round trips per request instead of 8.
 
 That's **about 2× faster (−50%)**, at ~23 ms per round trip from this Mac to Neon. The database part alone (`db_breakdown.py`) went from **225 ms to 104 ms P50**.
 
-**Expected on production after deploy (estimate, not measured yet):** at ~50 ms per Render↔Neon round trip, the job list should drop from ~500 ms to roughly **250 ms P50**. Moving the Render service to Ohio, next to Neon, would cut each round trip to a few ms and bring the job list to roughly **120–150 ms**. That has not been done: Render can't change an existing service's region, so it would mean recreating the service.
+**Measured on production after the deploy** (100 requests per endpoint, signed out, same script and machine as the "before" run):
+
+| Job list | P50 before | P50 after | P95 before | P95 after |
+|---|---|---|---|---|
+| best match | 496 ms | 295 ms | 668 ms | 452 ms |
+| newest | 492 ms | 285 ms | 652 ms | 420 ms |
+| search "python" | 514 ms | 281 ms | 640 ms | 424 ms |
+
+That's **about 42% lower at P50 and about 33% lower at P95**. The network baseline (health) was slightly slower in the after run (87 ms vs 78 ms), so this isn't flattered by a quicker network. Taking out that baseline, the server-side part of a job list request went from about 420 ms to about 200 ms. This is one run each, under light traffic, from one machine.
+
+**Next step, not done:** moving the Render service to Ohio, next to Neon, would cut each of the 3 remaining round trips to a few ms. Render can't change an existing service's region, so that means recreating the service.
 
 **Not affected:** a visitor who arrives after Render's free tier has put the server to sleep still waits 30–60 s for it to wake. That wait is reported separately ("cold start") and kept out of every percentile here.
 
@@ -137,3 +147,16 @@ Code: 19eff8f + local changes. Read-only connection, timed from the machine runn
 | query, timed: 100 rows (query_jobs) | 50 | 37.5 ms | 42.1 ms |  |
 | before: 2 connections, BEGIN/ROLLBACK | 50 | 232.6 ms | 254.4 ms | 2 queries + 2 pre-pings + 2 BEGIN + 2 ROLLBACK |
 | after: 1 connection, autocommit | 50 | 105.8 ms | 119.6 ms | 2 queries + 1 pre-ping |
+
+### 2026-12-22 04:18 UTC · API latency · https://outreach-api-vncl.onrender.com · n=100 · production, after round-trip fix (68756d4)
+
+Code: 68756d4 + local changes. Cold start: 0.4 s (the server was already awake), not in the table.
+
+| endpoint | n | P50 | P95 | max | failed |
+|---|---|---|---|---|---|
+| health | 100 | 87 ms | 104 ms | 111 ms | 0 |
+| meta (sign-in mode) | 100 | 88 ms | 100 ms | 116 ms | 0 |
+| job list, best match | 100 | 295 ms | 452 ms | 501 ms | 0 |
+| job list, newest | 100 | 285 ms | 420 ms | 502 ms | 0 |
+| job list, search 'python' | 100 | 281 ms | 424 ms | 648 ms | 0 |
+| universities & government | 100 | 285 ms | 433 ms | 616 ms | 0 |
