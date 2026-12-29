@@ -38,6 +38,7 @@ function setFiltersShown(shown: boolean): void {
   memoryShown = shown;
   filterListeners.forEach((notify) => notify());
 }
+const noSubscribe = () => () => {};
 function subscribeFilters(callback: () => void): () => void {
   filterListeners.add(callback);
   return () => filterListeners.delete(callback);
@@ -160,6 +161,14 @@ export default function JobsView({ scope = "company" }: { scope?: "company" | "p
   const total = jobs.data?.stats.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const showFilters = useSyncExternalStore(subscribeFilters, filtersShown, () => true);
+  // The server renders without /api/meta; the browser can have it before the page hydrates. Use it only once
+  // hydrated, so the first browser render matches the server's HTML.
+  const hydrated = useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false,
+  );
+  const metaData = hydrated ? meta.data : undefined;
 
   const changeFilters = (next: Filters) => {
     setFilters(signedOut ? { ...next, sort: chosen.sort } : next); // keep the sort a person chose for after sign-in
@@ -191,7 +200,7 @@ export default function JobsView({ scope = "company" }: { scope?: "company" | "p
       <div className="flex flex-col gap-6 md:flex-row">
         {showFilters && (
           <div id="filter-panel" className="contents">
-            <FilterPanel meta={meta.data} filters={filters} onChange={changeFilters} personal={!signedOut} />
+            <FilterPanel meta={metaData} filters={filters} onChange={changeFilters} personal={!signedOut} />
           </div>
         )}
         <section className="min-w-0 flex-1 space-y-4">
