@@ -240,3 +240,13 @@ class DigestPreview(BaseModel):
     subject: str
     text: str
     jobs: int
+
+
+class ClientEvent(BaseModel):
+    """A problem the browser saw, reported so it can be counted. Fixed labels only: nothing about the person."""
+
+    event: Literal["signin_no_token"]
+    # lookup_failed: the session lookup threw (network); lookup_error: it answered with an error;
+    # no_token: a session, but no sign-in token from it or from /api/auth/token
+    reason: Literal["lookup_failed", "lookup_error", "no_token"]
+    path: str = Field(max_length=200, pattern=r"^/api/[A-Za-z0-9_./{}-]*$")  # no query string: see client_event_path
