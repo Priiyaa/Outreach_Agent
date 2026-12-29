@@ -109,3 +109,68 @@ def test_no_location_preference_means_anywhere_in_the_us():
     anywhere = score_job(Profile(preferred_locations=[]), row)[0]
     chicago = score_job(Profile(preferred_locations=["chicago"]), row)[0]
     assert anywhere > chicago  # full location points instead of half, for any US city
+
+
+CISCO_JD = AI_JD.replace("1+ years of experience.", "") + (
+    "\nBachelor's degree and 7 years of related experience, master's degree and 4 years of related experience, "
+    "or PhD and 1 year of related experience.")
+
+
+def test_years_asked_follow_your_degree_when_a_posting_sets_them_per_degree():
+    """Cisco-style ladder: a master's holder needs the master's path (4 years), not the PhD one (1 year)."""
+    from dataclasses import replace
+
+    from app.services.classify import years_required
+    assert [years_required(CISCO_JD, level) for level in (1, 2, 3)] == [7, 4, 1]
+    masters = replace(PROFILE, has_masters=True, max_years_required=5)
+    score, reasons = score_job(masters, row(description=CISCO_JD), NOW)
+    assert "4+ yrs asked, you have 2" in reasons
+    plain, _ = score_job(masters, row(), NOW)  # the same job asking 1+ years
+    assert score < plain  # 4 years asked of someone with 2 ranks lower
+    assert score_job(replace(PROFILE, has_masters=True), row(description=CISCO_JD), NOW) is None  # 4 > max of 3
+    assert "1+ yrs asked" in score_job(replace(PROFILE, has_phd=True), row(description=CISCO_JD), NOW)[1]
+
+
+CENCORA_JD = AI_JD.replace("1+ years of experience.", "") + (
+    "\n- 5+ years of software engineering experience, including 2+ years hands-on with GenAI / LLM-based applications")
+
+
+def test_including_n_years_narrows_the_ask_instead_of_lowering_it():
+    from app.services.classify import years_required
+    assert years_required(CENCORA_JD) == 5
+    # alternatives in one line are still read as alternatives
+    assert years_required("Requires 5-10 years experience with a Bachelor's degree or 3-6 years with a Master's.") == 3
+    assert years_required("Bachelor's Degree and a minimum of 3 years of relevant experience or 1 year of expertise") == 1
+    # Abbott: "including internships" is not a narrower ask, and the master's path must survive
+    abbott = ("4+ years' experience in web application development (including internships) or 2+ years of experience and "
+              "Master's degree or 8+ years of experience and Associates' Degree")
+    assert years_required(abbott, 2) == 2
+    tmobile = "Bachelor's Degree plus 7 years of related work experience OR Advanced degree with 5 years of related experience"
+    assert years_required(tmobile) == 5
+    assert years_required("Minimum of 5 years of experience with 3 years of related technical specialized experience") == 5
+    assert years_required("10+ years of experience in data architecture, data engineering, or analytics platform design, "
+                          "with at least 3-5 years in a pre-sales role") == 10
+
+
+def test_a_job_asking_more_years_than_you_have_ranks_well_below_one_you_qualify_for():
+    """Cencora: the description fits the resume, but it asks 5 years of someone with 2."""
+    from dataclasses import replace
+    assert score_job(PROFILE, row(description=CENCORA_JD), NOW) is None  # 5 > max of 3: hidden
+    open_to_more = replace(PROFILE, max_years_required=6)
+    fits, _ = score_job(open_to_more, row(), NOW)
+    stretch, reasons = score_job(open_to_more, row(description=CENCORA_JD), NOW)
+    assert "5+ yrs asked, you have 2" in reasons
+    assert fits - stretch >= 25
+
+
+def test_years_in_company_or_benefits_text_are_not_an_experience_ask():
+    from app.services.classify import years_required
+    company = ("Our team, with more than 15 years of experience and over 2GW of project capacity, brings expertise. "
+               "We have 20 years of experience serving clients.")
+    assert years_required(company) is None
+    assert years_required("401(k) match after 1 year of service. Tuition support after 2 years.") is None
+    assert years_required("Work experience may substitute for 1 year of education.") is None
+    # a real ask next to company text still counts
+    assert years_required(company + "\nMinimum 3 years of experience with Python.") == 3
+    assert years_required("Our team is looking for candidates with 4+ years of experience.") == 4
+    assert years_required("We're hiring an engineer (2-3 years of professional experience) to join our team.") == 2

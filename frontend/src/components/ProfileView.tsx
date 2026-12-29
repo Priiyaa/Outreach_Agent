@@ -38,6 +38,7 @@ const EMPTY: FullProfile = {
   max_years_required: 2,
   needs_sponsorship: true,
   has_phd: false,
+  has_masters: false,
   preferred_locations: [],
   role_weights: { ai: 1, software: 1, ml: 0.8, research: 0.5, data: 0.5, other: 0.3 },
   skills: {},
@@ -350,6 +351,12 @@ function YourProfile() {
               onChange={(v) => edit({ needs_sponsorship: v })}
               label="I need visa sponsorship"
               hint="Hides jobs that won't sponsor, need a clearance or are for citizens only."
+            />
+            <Toggle
+              checked={profile.has_masters}
+              onChange={(v) => edit({ has_masters: v })}
+              label="I have a master's degree"
+              hint="When a job asks different years per degree (bachelor's + 7, master's + 4), the master's path counts."
             />
             <Toggle
               checked={profile.has_phd}

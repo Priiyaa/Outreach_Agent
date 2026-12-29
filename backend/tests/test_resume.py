@@ -87,3 +87,9 @@ def test_resume_text_is_split_into_sections_and_survives_editing():
     again = resume_sections(join_sections(edited))
     assert again == [s for s in edited]  # your own sections and headings come back exactly
     assert join_sections([{"title": "Empty", "text": "  "}]) == ""
+
+
+def test_masters_degree_is_read_from_education():
+    assert draft_profile(RESUME, None, TODAY)["has_masters"] is True  # "M.S. Computer Science"
+    bachelors = RESUME.replace("M.S. Computer Science", "B.S. Computer Science")
+    assert draft_profile(bachelors, None, TODAY)["has_masters"] is False

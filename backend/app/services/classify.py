@@ -85,17 +85,72 @@ _NEW_DESC = re.compile(
 )
 _YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:(?:-|–|—|to)\s*(\d{1,2})\s*\+?\s*)?(?:years?|yrs?)\b", re.I)
 _OPTIONAL = re.compile(r"prefer|nice to have|bonus|a plus|ideally|desired|optional", re.I)
+_COMPANY_VOICE = re.compile(r"\b(?:our\s+(?:team|company|firm|organization|group|business|people|history)|we\s+have"
+                            r"|we['’]ve|founded|for\s+over|for\s+more\s+than)\b", re.I)
+_ASKS_YOU = re.compile(r"\b(?:you|your|candidates?|applicants?|minimum|required|requirements?|must|qualifications?"
+                       r"|looking\s+for|seeking|hiring)\b",
+                       re.I)
+_OF_SCHOOL = re.compile(r"\s*(?:of\s+)?(?:education|college|school|schooling|university|degree)", re.I)
+# only when a number follows: "including 2+ years with GenAI" narrows; "(including internships) or 2+ years and a
+# Master's" (Abbott) does not, and cutting there lost the master's path
+# a line offering another path keeps all its numbers: "7 years OR Advanced degree with 5 years" (T-Mobile)
+_ALTERNATIVE = re.compile(r"\bor\s+(?:an?\s+)?(?:\w+\s+){0,2}?(?:degree|master|ms\b|phd|doctorate|bachelor|advanced|\d)", re.I)
+_NARROWING = re.compile(r"\b(?:including|incl\.?|of\s+which|with)\s+(?:at\s+least\s+|a\s+minimum\s+of\s+)?\d", re.I)
 
 
-def years_required(description: str) -> int | None:
-    """Lowest 'N years of experience' in the description. Required lines beat preferred ones."""
+# "Bachelor's degree and 7 years of related experience, master's degree and 4 years, or PhD and 1 year": one path per
+# degree. Levels: 1 bachelor's, 2 master's, 3 PhD.
+_DEGREE = re.compile(
+    r"(?P<phd>\bph\.?\s?d\b|\bdoctora(?:te|l)\b)|(?P<master>\bmaster|\bm\.?s\.?(?=\s|,|$)|\bmba\b|\bm\.?eng\b)"
+    r"|(?P<bachelor>\bbachelor|\bb\.?s\.?(?=\s|,|$)|\bb\.?a\.?(?=\s|,|$)|\bundergraduate\b|\bb\.?eng\b)",
+    re.I,
+)
+_LEVEL = {"bachelor": 1, "master": 2, "phd": 3}
+
+
+def degree_years(description: str) -> dict[int, int]:
+    """{degree level: years} for requirements that set years by degree; {} when there is no such ladder.
+    A degree counts when the years follow it in the same clause ("master's degree and 4 years")."""
+    found: dict[int, int] = {}
+    for line in (description or "").splitlines():
+        if "experience" not in line.lower() or _OPTIONAL.search(line):
+            continue
+        degrees = list(_DEGREE.finditer(line))
+        for i, m in enumerate(degrees):
+            level = _LEVEL[m.lastgroup]
+            end = degrees[i + 1].start() if i + 1 < len(degrees) else len(line)
+            years = _YEARS.search(line, m.end(), min(end, m.end() + 80))
+            if years and int(years.group(1)) <= 20:
+                found[level] = min(found.get(level, 99), int(years.group(1)))
+    return found if len(found) >= 2 else {}
+
+
+def years_required(description: str, degree_level: int = 1) -> int | None:
+    """Years of experience the posting asks of someone with this degree (1 bachelor's, 2 master's, 3 PhD).
+    A posting with a path per degree asks the lowest years of the paths the degree qualifies for (a master's holder
+    can take the bachelor's or master's path, not the PhD one). Otherwise: the lowest 'N years of experience' in the
+    description, required lines before preferred ones."""
+    ladder = degree_years(description)
+    if ladder:
+        open_paths = [years for level, years in ladder.items() if level <= degree_level]
+        return min(open_paths) if open_paths else ladder[min(ladder)]
     required: list[int] = []
     preferred: list[int] = []
     for sentence in re.split(r"[\n.;•]+", description or ""):
         if "experience" not in sentence.lower():
-            continue
+            continue  # so benefits ("401(k) match after 1 year of service") never count
+        voice, first = _COMPANY_VOICE.search(sentence), _YEARS.search(sentence)
+        if voice and first and voice.start() < first.start() and not _ASKS_YOU.search(sentence):
+            continue  # "Our team, with more than 15 years of experience, ..." describes the company, not the ask
+        # "5+ years of software engineering, including 2+ years with GenAI": the part after "including" narrows the
+        # main ask, it doesn't lower it. Alternatives ("5 years with a bachelor's or 3 with a master's") are kept.
+        head = _NARROWING.split(sentence, 1)[0]
+        if _YEARS.search(head) and not _ALTERNATIVE.search(sentence):
+            sentence = head
         for match in _YEARS.finditer(sentence):
             low = int(match.group(1))
+            if _OF_SCHOOL.match(sentence, match.end()):
+                continue  # "experience may substitute for 1 year of education" is not an ask
             if low <= 20:
                 (preferred if _OPTIONAL.search(sentence) else required).append(low)
     pool = required or preferred
@@ -158,7 +213,9 @@ _FOREIGN_COUNTRY = re.compile(
     r"|new\s+zealand|indonesia|malaysia|thailand|chile|serbia|bulgaria|hungary|lithuania|estonia|latvia"
     r"|greece|pakistan|bangladesh|ontario|british\s+columbia|quebec|alberta|emea|apac|latam|europe|asia"
     r"|international|costa\s+rica|iceland|croatia|kuwait|saudi\s+arabia|ksa|qatar|middle\s+east|armenia|uruguay|peru"
-    r"|united\s+kingdon)\b",
+    r"|slovakia|slovak\s+republic|slovenia|luxembourg|cyprus|malta|bosnia|albania|north\s+macedonia|moldova"
+    r"|belarus|kazakhstan|morocco|tunisia|ghana|sri\s+lanka|nepal|lebanon|bahrain|oman|ecuador|venezuela"
+    r"|guatemala|panama|dominican\s+republic|united\s+kingdon)\b",
     re.I,
 )
 _FOREIGN_CITY = re.compile(
@@ -208,7 +265,9 @@ _SPONSOR_NO = re.compile(
     r"|(?:unable|not\s+able|not\s+in\s+a\s+position|not\s+eligible)\s+to\s+(?:provide\s+|offer\s+)?"
     r"(?:visa\s+|immigration\s+)?sponsor"
     r"|\bno\s+(?:visa\s+|immigration\s+|h-?1b\s+)?sponsorship"
-    r"|without\s+(?:the\s+need\s+for\s+)?(?:current\s+or\s+future\s+)?(?:visa\s+|immigration\s+|employer\s+)?sponsorship"
+    # up to two words before "sponsorship": "without the need for employer visa sponsorship" (Invenergy), "without
+    # employment-based immigration sponsorship" (Duke Energy), "without Amentum visa sponsorship"
+    r"|without\s+(?:the\s+)?(?:need\s+for\s+)?(?:current\s+or\s+future\s+)?(?:[\w-]+,?\s+){0,2}sponsorship"
     r"(?!\s+for\s+an?\s+export)"  # Cloudflare: "... without sponsorship for an export license" is not about visas
     r"|(?:not\s+(?:offer|provide|available)|unavailable)[^.]{0,30}sponsorship"
     r"|sponsorship\s+(?:is\s+)?(?:not\s+(?:available|offered|provided)|unavailable)"
@@ -219,9 +278,31 @@ _SPONSOR_NO = re.compile(
     r"|currently\s+a\s+u\.?s\.?\s+citizen|\b(?:q|ts/sci|top\s+secret|secret)\s+clearance"
     # Accenture and many others: "work authorization that does not now or in the future require sponsorship of a visa".
     # Needs the "not": the plain question "Will you now or in the future require sponsorship?" says nothing either way.
-    r"|(?:not|n't)\s+(?:now\s+or\s+in\s+the\s+future|currently\s+or\s+in\s+the\s+future|now\s+or\s+later)?\s*"
-    r"require\s+(?:the\s+|any\s+)?(?:current\s+or\s+future\s+)?(?:employer\s+|company\s+|visa\s+|immigration\s+|employment\s+)?"
-    r"sponsorship"
+    # Campbell's: "who do not, now or in the future, require employer sponsorship"; TD: "must not require current or
+    # future TD sponsorship" (one free word is allowed before "sponsorship" for the company's name)
+    r"|(?:not|n't),?\s+(?:now\s+or\s+in\s+the\s+future|currently\s+or\s+in\s+the\s+future|now\s+or\s+later)?,?\s*"
+    r"require\s+(?:the\s+|any\s+)?(?:current\s+or\s+future\s+)?"
+    r"(?:employer\s+|company\s+|visa\s+|immigration\s+|employment\s+|\w+\s+)?sponsorship"
+    # Fiserv: "You must currently possess valid and unrestricted U.S. work authorization ... any candidate requiring
+    # sponsorship, now or in the future, will not be considered."
+    r"|unrestricted\s+(?:u\.?s\.?\s+)?work\s+authori[sz]ation"
+    r"|(?:requir|need)\w*\s+(?:visa\s+|immigration\s+|employer\s+)?sponsorship[^.]{0,60}"
+    r"(?:will\s+not|won't|cannot)\s+be\s+considered"
+    # Intel / MFS / CareBridge / Dimensional: "not eligible for (Intel immigration | (visa) | current or future VISA) sponsorship"
+    r"|(?:not|n't)\s+eligible\s+for\s+[^.]{0,40}?sponsorship"
+    # CarMax / Netsmart / Walmart: "Sponsorship (support) will not be considered | offered | available"
+    r"|sponsorship\s+(?:support\s+)?(?:will\s+not|won't|cannot)\s+be\s+(?:considered|offered|provided|available|supported)"
+    r"|not\s+a\s+position\s+for\s+which\s+[^.]{0,30}sponsorship"  # AspenTech
+    r"|(?:not|n't)\s+offer\s+employment\s+to\s+holders\s+of"  # Sentry: "... holders of F-1, J-1, and H-1 Visas"
+    r"|(?:not|n't)\s+participate\s+in\s+[^.]{0,30}sponsorship"  # State of Florida
+    # Morgan Stanley: "must not require, now or in the future, sponsorship for employment visa status"
+    r"|(?:not|n't)\s+require,\s+now\s+or\s+in\s+the\s+future,\s+sponsorship"
+    r"|not\s+open\s+(?:to|for)\s+[^.]{0,20}sponsorship"  # Daimler Truck: "not open for Visa sponsorship"
+    r"|not\s+a\s+visa[\s-]sponsored"  # Duke Energy: "This is not a Visa Sponsored Position"
+    r"|without\s+(?:the\s+)?need\s+for\s+[^.]{0,30}sponsored\s+visa"  # GAF: "without need for employer sponsored visa"
+    r"|(?:not|n't)\s+anticipate\s+providing\s+[^.]{0,20}sponsorship"  # MUFG
+    r"|(?:not|n't)\s+qualify\s+for\s+[^.]{0,20}sponsor"  # Nationwide: "does not qualify for employer sponsored work authorization"
+    r"|(?:not|n't)\s+currently\s+(?:support|offer|provide)\s+[^.]{0,20}sponsorship"  # "does not currently support H-1B Visa Sponsorship"
     r"|without\s+(?:now\s+or\s+in\s+the\s+future\s+)?requiring\s+(?:current\s+or\s+future\s+)?(?:visa\s+|immigration\s+|employer\s+)?"
     r"sponsorship",
     re.I,
@@ -233,7 +314,10 @@ _SPONSOR_YES = re.compile(
     r"|(?:offer|provide|support)s?\s+(?:visa\s+|immigration\s+)?sponsorship"
     r"|(?:open|willing)\s+to\s+sponsor"
     r"|sponsorship\s+(?:is\s+)?(?:available|offered|provided)"
-    r"|h-?1b\s+(?:visa\s+)?(?:sponsorship\s+)?(?:is\s+)?(?:available|supported|offered)",
+    r"|h-?1b\s+(?:visa\s+)?(?:sponsorship\s+)?(?:is\s+)?(?:available|supported|offered)"
+    r"|consider\s+sponsoring"  # Capital One: "will consider sponsoring a new qualified applicant"
+    r"|visa\s+sponsorship\s+and\s+[^.]{0,30}?\s(?:is|are)\s+available"  # Clera: "... and relocation support are available"
+    r"|support\s+for\s+(?:relocation\s+and\s+)?visas?\b",  # HUD: "We provide support for relocation and visas"
     re.I,
 )
 _NOTE_SPONSORSHIP = re.compile(r"Sponsorship:\s*([^;]+)")

@@ -79,9 +79,11 @@ def test_company_key():
 
 def test_more_foreign_locations_are_caught_without_losing_us_namesakes():
     for loc in ["Costa Rica", "Stuttgart", "Cape Town", "Budapest", "Yerevan", "Kuwait City, Kuwait", "Taipei",
-                "Croatia - Zagreb", "Hub - Porto", "São Paulo", "Remote or Mississauga", "United Kingdon"]:
+                "Croatia - Zagreb", "Hub - Porto", "São Paulo", "Remote or Mississauga", "United Kingdon",
+                "Bratislava, Slovakia", "Ljubljana, Slovenia", "Luxembourg"]:
         assert not is_us_location(loc), loc
-    for loc in ["Manchester, NH", "Athens, GA", "Lima, OH", "San Francisco", "Remote, Global", "Home based - Worldwide"]:
+    for loc in ["Manchester, NH", "Athens, GA", "Lima, OH", "San Francisco", "Remote, Global", "Home based - Worldwide",
+                "Atlanta, Georgia", "Jordan, MN"]:
         assert is_us_location(loc), loc
 
 
@@ -98,3 +100,52 @@ def test_now_or_in_the_future_wording_means_no_sponsorship():
     # the bare application question says nothing either way
     assert detect_sponsorship("Will you now or in the future require sponsorship for employment visa status?") is None
     assert detect_sponsorship("We sponsor H-1B visas. Will you now or in the future require sponsorship?") == "Yes"
+
+
+def test_sponsorship_wording_seen_on_real_postings():
+    """Each sentence below was on a live posting that the board showed as Unknown before."""
+    from app.services.classify import detect_sponsorship
+    no = [
+        "You must currently possess valid and unrestricted U.S. work authorization to be considered for this role. "
+        "Individuals with temporary visas including, but not limited to, F-1 (OPT, CPT, STEM), H-1B, H-2, or TN, or any "
+        "candidate requiring sponsorship, now or in the future, will not be considered.",  # Fiserv
+        "Must be authorized to work in the U.S. without need for visa sponsorship now or in the future.",  # Fiserv
+        "Sponsorship will not be considered for this specific role.",  # CarMax
+        "This role is not eligible for immigration sponsorship.",  # Dimensional
+        "Immigration Sponsorship support will NOT be available for this role.",  # Walmart
+        "This is not a position for which sponsorship will be provided.",  # AspenTech
+        "We are only considering candidates who do not, now or in the future, require employer sponsorship.",  # Campbell's
+        "This position is not eligible for current or future VISA sponsorship.",  # CareBridge
+        "This Position is not eligible for Intel immigration sponsorship.",  # Intel
+        "This position is not eligible for (visa) sponsorship.",  # MFS
+        "Sponsorship will not be offered for this position.",  # Netsmart
+        "Sentry does not offer employment to holders of F-1, J-1, and H-1 Visas.",  # Sentry
+        "Candidates must not require current or future TD sponsorship.",  # TD Bank
+        "Must be able to work in the US without the need for immigration, sponsorship or otherwise.",  # Transamerica
+        "The State of Florida does not participate in employment sponsorship for work visa status (e.g., H-1B).",
+        "This position is not open for Visa sponsorship or to existing Visa holders.",  # Daimler Truck
+        "This is not a Visa Sponsored Position.",  # Duke Energy
+        "Authorized to work in the US without employment-based immigration sponsorship, now or in the future.",  # Duke
+        "Eligible to work in the United States without the need for employer visa sponsorship now or in the future.",
+        "Applicants must not require, now or in the future, sponsorship for employment visa status.",  # Morgan Stanley
+        "Must be authorized to work without need for employer sponsored visa (work permit).",  # GAF
+        "We do not anticipate providing visa sponsorship/support for this position.",  # MUFG
+        "This role does not qualify for employer-sponsored work authorization.",  # Nationwide
+        "Must remain in the United States without Amentum visa sponsorship now or in the future.",  # Amentum
+        "The Florida Department of Corrections does not currently support H-1B Visa Sponsorship.",
+    ]
+    assert [detect_sponsorship(t) for t in no] == ["No"] * len(no)
+    yes = [
+        "Capital One will consider sponsoring a new qualified applicant for employment authorization for this position.",
+        "Visa sponsorship and relocation support are available for this role.",  # Clera
+        "We provide support for relocation and visas.",  # HUD
+    ]
+    assert [detect_sponsorship(t) for t in yes] == ["Yes"] * len(yes)
+    unrelated = [
+        "Company-sponsored 401(k) and health plans.",
+        "Work with executive sponsors across the business.",
+        "Experience with Visa and Mastercard payment networks.",
+        "Some roles need sponsorship for an export license.",
+        "Visa sponsorship policy was not provided.",
+    ]
+    assert [detect_sponsorship(t) for t in unrelated] == [None] * len(unrelated)

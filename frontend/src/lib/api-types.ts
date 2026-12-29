@@ -734,6 +734,11 @@ export interface components {
              * @default false
              */
             has_phd: boolean;
+            /**
+             * Has Masters
+             * @default false
+             */
+            has_masters: boolean;
             /** Preferred Locations */
             preferred_locations?: string[];
             /** Role Weights */

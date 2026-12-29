@@ -6,6 +6,7 @@ years_experience: 2          # full-time years; roles asking for more than max_y
 max_years_required: 3
 needs_sponsorship: true      # hides jobs that say they won't sponsor, need clearance or citizenship
 has_phd: false               # PhD-required roles are ranked lower when false
+has_masters: false           # when a posting asks different years per degree, the master's path counts
 
 # Where you'd most like to work. Anywhere in the US still counts; these just rank a little higher.
 preferred_locations: []  # empty = anywhere in the US; or e.g. [chicago, ", il", remote]

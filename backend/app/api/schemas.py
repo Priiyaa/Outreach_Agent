@@ -100,6 +100,7 @@ class Profile(BaseModel):
     max_years_required: int = Field(2, ge=0, le=40)
     needs_sponsorship: bool = True
     has_phd: bool = False
+    has_masters: bool = False
     preferred_locations: List[str] = Field(default_factory=list, max_length=20)
     role_weights: Dict[str, float] = Field(default_factory=dict)
     skills: Dict[str, int] = Field(default_factory=dict)
