@@ -67,8 +67,15 @@ def current_identity(authorization: Optional[str] = Header(None)) -> Optional[Id
         return Identity(key=OWNER, is_owner=True)
     if auth_mode() == "single":
         return Identity(key=OWNER, is_owner=True)  # one person's board: reads are theirs; writes check the code
-    claims = verify_token(bearer) if bearer else None
-    return identity_from_claims(claims) if claims else None
+    if not bearer:
+        return None  # a visitor: the public board
+    claims = verify_token(bearer)
+    if claims is None:
+        # A token that doesn't check out (expired, or the keys couldn't be fetched while the API woke up) used to get
+        # the public board without a word: no scores, while the page showed you signed in. Saying so lets the page
+        # fetch a fresh token and ask again.
+        raise HTTPException(status_code=401, detail="Your sign-in has expired. Refresh the page or sign in again.")
+    return identity_from_claims(claims)
 
 
 def require_person(authorization: Optional[str], identity: Optional[Identity]) -> Identity:

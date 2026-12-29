@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { SIGN_IN_ENABLED, authClient } from "./client";
+import { SIGN_IN_ENABLED, authClient, noteSignedIn } from "./client";
 
 export type SignedIn = {
   /** This board uses sign-in at all. */
@@ -23,5 +23,6 @@ export function useSignedIn(): SignedIn {
   if (!SIGN_IN_ENABLED && meta.isPending) return { enabled: false, signedIn: false, pending: true, email: "" };
   if (!enabled) return { enabled: false, signedIn: true, pending: false, email: "" };
   const user = session.data?.user;
+  if (user) noteSignedIn(); // before the queries keyed on your email ask again with your token
   return { enabled: true, signedIn: Boolean(user), pending: session.isPending, email: user?.email ?? "" };
 }

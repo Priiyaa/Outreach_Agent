@@ -1,6 +1,6 @@
 import type { components } from "./api-types";
 import { getAccessCode } from "./auth";
-import { SIGN_IN_ENABLED, apiToken, noteAuthMode, signInEnabled } from "./auth/client";
+import { SIGN_IN_ENABLED, apiToken, clearApiToken, noteAuthMode, signInEnabled } from "./auth/client";
 import { type Filters, toParams } from "./filters";
 
 type Schemas = components["schemas"];
@@ -55,12 +55,20 @@ function knowAuthMode(): Promise<void> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // A build with sign-in switched on already knows to send the token: don't wait for /api/meta (slow while the API wakes)
   if (path !== "/api/meta" && !SIGN_IN_ENABLED) await knowAuthMode();
-  // signed in: your short-lived sign-in token; a one-person board: its access code, once unlocked
-  const bearer = signInEnabled() ? await apiToken() : getAccessCode();
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), ...init?.headers },
-  });
+  const attempt = async () => {
+    // signed in: your short-lived sign-in token; a one-person board: its access code, once unlocked
+    const bearer = signInEnabled() ? await apiToken() : getAccessCode();
+    const auth: Record<string, string> = bearer ? { Authorization: `Bearer ${bearer}` } : {};
+    const res = await fetch(`${API_URL}${path}`, { ...init, headers: { "Content-Type": "application/json", ...auth, ...init?.headers } });
+    return { res, sentToken: Boolean(bearer) && signInEnabled() };
+  };
+  const first = await attempt();
+  let res = first.res;
+  if (res.status === 401 && first.sentToken) {
+    // the API turned the sign-in token down (expired, or it couldn't check it while waking up): get a new one, once
+    clearApiToken();
+    ({ res } = await attempt());
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     const detail = typeof body?.detail === "string" ? body.detail : res.statusText;

@@ -52,7 +52,8 @@ async function fetchToken(): Promise<string | null> {
   try {
     const session = await authClient().getSession();
     if (!session.data?.user) {
-      signedOutUntil = Date.now() + SIGNED_OUT_RECHECK_MS;
+      // only a clear "no one is signed in" is remembered; a failed lookup (API waking up, network) is asked again
+      if (!session.error) signedOutUntil = Date.now() + SIGNED_OUT_RECHECK_MS;
       return null;
     }
     const token = jwtExpiry(session.data.session?.token) ? session.data.session.token : await separateToken();
@@ -78,6 +79,13 @@ function jwtExpiry(token: string | undefined | null): number | null {
   } catch {
     return null;
   }
+}
+
+/** The page's session shows someone signed in: drop a "signed out" answer remembered from before the session loaded,
+ * or the board kept asking the API as a visitor for 5 minutes (no scores, the public list) while the header showed
+ * your email. */
+export function noteSignedIn(): void {
+  signedOutUntil = 0;
 }
 
 /** Forget the cached token (after signing in or out). */
