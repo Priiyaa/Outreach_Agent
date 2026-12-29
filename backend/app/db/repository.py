@@ -391,6 +391,17 @@ class DB:
     def mark_digest_sent(self, profile: str, ts: str) -> None:
         self.execute("UPDATE digest_subscriptions SET last_sent_at = :ts WHERE profile = :p", {"p": profile, "ts": ts})
 
+    def count_client_event(self, day: str, event: str, reason: str, path: str) -> None:
+        self.execute(
+            "INSERT INTO client_events (day, event, reason, path, count) VALUES (:d, :e, :r, :p, 1) "
+            "ON CONFLICT (day, event, reason, path) DO UPDATE SET count = client_events.count + 1",
+            {"d": day, "e": event, "r": reason, "p": path})
+
+    def client_event_counts(self, since_day: str) -> list[dict]:
+        return [dict(r) for r in self.query(
+            "SELECT day, event, reason, path, count FROM client_events WHERE day >= :d "
+            "ORDER BY day DESC, count DESC, event, reason, path", d=since_day)]
+
     # Tables holding one person's data, and the column naming them. Jobs and company tags are shared.
     PERSONAL_TABLES = (("user_job_state", "profile"), ("job_matches", "profile"), ("match_labels", "profile"),
                        ("watched_companies", "profile"), ("outreach_drafts", "profile"), ("resume_uploads", "profile"),

@@ -1,6 +1,14 @@
 import type { components } from "./api-types";
 import { getAccessCode } from "./auth";
-import { SIGN_IN_ENABLED, apiToken, clearApiToken, noteAuthMode, signInEnabled } from "./auth/client";
+import {
+  type NoTokenReason,
+  SIGN_IN_ENABLED,
+  SignInTokenMissing,
+  apiToken,
+  dropApiToken,
+  noteAuthMode,
+  signInEnabled,
+} from "./auth/client";
 import { type Filters, toParams } from "./filters";
 
 type Schemas = components["schemas"];
@@ -52,12 +60,39 @@ function knowAuthMode(): Promise<void> {
   return authMode;
 }
 
+let reportedNoToken = false;
+
+/** A signed-in request was stopped for want of a token: say so in the console every time, and tell the API once
+ * per page load so it can count how often this happens. Only fixed labels and the path without its query string:
+ * never the token, your email, or what you searched for. Sent outside `request` (it has no token, by definition)
+ * and never retried; a lost report is fine. */
+function reportNoToken(path: string, reason: NoTokenReason): void {
+  const where = path.split("?")[0];
+  console.error(`[sign-in] stopped ${where}: signed in, but no sign-in token (${reason})`);
+  if (reportedNoToken) return;
+  reportedNoToken = true;
+  fetch(`${API_URL}/api/client-events`, {
+    method: "POST",
+    keepalive: true,
+    credentials: "omit",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ event: "signin_no_token", reason, path: where }),
+  }).catch(() => {});
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // A build with sign-in switched on already knows to send the token: don't wait for /api/meta (slow while the API wakes)
   if (path !== "/api/meta" && !SIGN_IN_ENABLED) await knowAuthMode();
   const attempt = async () => {
     // signed in: your short-lived sign-in token; a one-person board: its access code, once unlocked
-    const bearer = signInEnabled() ? await apiToken() : getAccessCode();
+    let bearer: string | null;
+    try {
+      // /api/meta is the same for everyone (the board's settings, asked first): no token, so it never waits on one
+      bearer = !signInEnabled() ? getAccessCode() : path === "/api/meta" ? null : await apiToken();
+    } catch (err) {
+      if (err instanceof SignInTokenMissing) reportNoToken(path, err.reason);
+      throw err;
+    }
     const auth: Record<string, string> = bearer ? { Authorization: `Bearer ${bearer}` } : {};
     const res = await fetch(`${API_URL}${path}`, { ...init, headers: { "Content-Type": "application/json", ...auth, ...init?.headers } });
     return { res, sentToken: Boolean(bearer) && signInEnabled() };
@@ -66,7 +101,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res = first.res;
   if (res.status === 401 && first.sentToken) {
     // the API turned the sign-in token down (expired, or it couldn't check it while waking up): get a new one, once
-    clearApiToken();
+    dropApiToken();
     ({ res } = await attempt());
   }
   if (!res.ok) {

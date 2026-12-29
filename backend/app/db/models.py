@@ -222,3 +222,16 @@ class DigestSubscriptionRow(Base):
     min_score: Mapped[int] = mapped_column(Integer, default=70, server_default="70")
     last_sent_at: Mapped[Optional[str]] = mapped_column(Text)
     updated_at: Mapped[str] = mapped_column(Text)
+
+
+class ClientEventRow(Base):
+    """How often the board hit a problem it can only see in the browser, counted per day. Holds no person: no
+    token, email, user id or query string, only the event, a fixed reason and the API path's first two parts."""
+
+    __tablename__ = "client_events"
+
+    day: Mapped[str] = mapped_column(Text, primary_key=True)  # YYYY-MM-DD, UTC
+    event: Mapped[str] = mapped_column(Text, primary_key=True)
+    reason: Mapped[str] = mapped_column(Text, primary_key=True)
+    path: Mapped[str] = mapped_column(Text, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

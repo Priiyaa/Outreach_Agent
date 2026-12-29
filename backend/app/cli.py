@@ -411,6 +411,19 @@ def cmd_stats(args, cfg: dict) -> None:
         print(f"  failed: [{source}] {board}: {error}")
 
 
+def cmd_client_events(args, cfg: dict) -> None:
+    from datetime import timedelta
+    since = (datetime.now(timezone.utc).date() - timedelta(days=args.days - 1)).isoformat()
+    rows = open_db(cfg["db_path"], ROOT).client_event_counts(since)
+    if not rows:
+        print(f"No browser-reported problems since {since}.")
+        return
+    print(f"{'day':<12}{'event':<18}{'reason':<15}{'path':<20}{'count':>6}")
+    for r in rows:
+        print(f"{r['day']:<12}{r['event']:<18}{r['reason']:<15}{r['path']:<20}{r['count']:>6}")
+    print(f"total {sum(r['count'] for r in rows)} since {since}")
+
+
 def cmd_llm_classify(args, cfg: dict) -> None:
     """Second opinion from an LLM on the jobs the rules were unsure about. Needs llm.provider set in config.yaml."""
     load_env_key(ROOT, "GEMINI_API_KEY")
@@ -747,6 +760,9 @@ def main(argv: list[str] | None = None) -> None:
     acc_score = sub.add_parser("accuracy-score", help="score a filled-in accuracy worksheet")
     acc_score.add_argument("path", help="the worksheet CSV")
 
+    events = sub.add_parser("client-events", help="daily counts of problems the browser reported (e.g. no sign-in token)")
+    events.add_argument("--days", type=int, default=14, help="how many days back, today included (default 14)")
+
     args = parser.parse_args(argv)
     cfg = load_yaml("config.yaml")
     commands = {
@@ -755,7 +771,7 @@ def main(argv: list[str] | None = None) -> None:
         "sample": cmd_sample, "eval": cmd_eval, "copy-db": cmd_copy_db, "match": cmd_match, "prune": cmd_prune, "tune": cmd_tune, "digest": cmd_digest,
         "latency": cmd_latency,
     }
-    commands.update({"accuracy": cmd_accuracy, "accuracy-score": cmd_accuracy_score})
+    commands.update({"accuracy": cmd_accuracy, "accuracy-score": cmd_accuracy_score, "client-events": cmd_client_events})
     commands[args.command](args, cfg)
 
 

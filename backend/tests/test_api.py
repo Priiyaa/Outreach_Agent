@@ -162,3 +162,52 @@ def test_resume_upload_returns_a_draft_and_records_the_upload_not_the_file(clien
     monkeypatch.undo()
     bad = client.post("/api/profile/resume", content=b"not a pdf")
     assert bad.status_code == 422 and "PDF" in bad.json()["detail"]
+
+
+def _report(client, ip="203.0.113.9", **overrides):
+    body = {"event": "signin_no_token", "reason": "lookup_failed", "path": "/api/jobs", **overrides}
+    return client.post("/api/client-events", json=body, headers={"x-forwarded-for": ip})
+
+
+@pytest.fixture
+def fresh_limits():
+    from app.api import routes
+    routes._client_event_times.clear()
+    routes._client_event_day.update(day="", count=0)
+    yield routes
+
+
+def test_client_events_are_counted_per_day_reason_and_feature(client, fresh_limits):
+    db = app.dependency_overrides[get_db]()
+    assert _report(client).status_code == 204
+    assert _report(client, path="/api/jobs/abc123/draft").status_code == 204  # which feature, never which job
+    assert _report(client, reason="no_token", path="/api/profile").status_code == 204
+    rows = {(r["reason"], r["path"]): r["count"] for r in db.client_event_counts("2000-01-01")}
+    assert rows == {("lookup_failed", "/api/jobs"): 2, ("no_token", "/api/profile"): 1}
+
+
+def test_client_events_take_fixed_labels_and_paths_only(client, fresh_limits):
+    assert _report(client, event="anything_else").status_code == 422
+    assert _report(client, reason="free text").status_code == 422
+    assert _report(client, path="/api/jobs?search=my+name").status_code == 422  # no query strings
+    assert _report(client, path="https://evil.example/x").status_code == 422
+    assert _report(client, email="me@example.com").status_code == 204  # unknown fields are ignored, not stored
+    db = app.dependency_overrides[get_db]()
+    assert "me@example.com" not in str(db.client_event_counts("2000-01-01"))
+
+
+def test_client_events_one_sender_cannot_move_the_count_much(client, fresh_limits):
+    for _ in range(20):
+        _report(client)
+    db = app.dependency_overrides[get_db]()
+    assert sum(r["count"] for r in db.client_event_counts("2000-01-01")) == fresh_limits.CLIENT_EVENTS_PER_ADDRESS
+    _report(client, ip="198.51.100.7")  # someone else still counts
+    assert sum(r["count"] for r in db.client_event_counts("2000-01-01")) == fresh_limits.CLIENT_EVENTS_PER_ADDRESS + 1
+
+
+def test_client_events_daily_ceiling(client, fresh_limits, monkeypatch):
+    monkeypatch.setattr(fresh_limits, "CLIENT_EVENTS_PER_DAY", 3)
+    for i in range(6):
+        _report(client, ip=f"198.51.100.{i}")
+    db = app.dependency_overrides[get_db]()
+    assert sum(r["count"] for r in db.client_event_counts("2000-01-01")) == 3

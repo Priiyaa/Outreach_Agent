@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import logging
+import threading
+import time
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Dict, List, Literal, Optional
 
@@ -44,6 +48,7 @@ from .deps import (
 )
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger(__name__)
 
 
 @router.get("/health")
@@ -57,6 +62,55 @@ def meta():
     return schemas.Meta(experience=EXPERIENCE_VALUES, sponsorship=list(SPONSORSHIP_VALUES),
                         status=STATUS_LABELS, writes_locked=auth_mode() == "single" and bool(settings.write_token),
                         fetch_enabled=fetch_mode() != "off", fetch_mode=fetch_mode(), auth_mode=auth_mode())
+
+
+# Reports come without a sign-in token (that is the problem being reported), so anyone could send them. Keep one
+# sender from moving the counts much: a few per address per window, and a ceiling per day for the whole server.
+CLIENT_EVENTS_PER_ADDRESS = 5
+CLIENT_EVENTS_WINDOW_S = 600
+CLIENT_EVENTS_PER_DAY = 2000
+_client_event_lock = threading.Lock()
+_client_event_times: Dict[str, deque] = defaultdict(deque)
+_client_event_day = {"day": "", "count": 0}
+
+
+def client_event_path(path: str) -> str:
+    """The API path's first two parts, e.g. /api/jobs/abc123/draft -> /api/jobs: which feature, never which job."""
+    return "/".join(path.split("?", 1)[0].split("/")[:3])
+
+
+def _client_event_allowed(address: str, day: str) -> bool:
+    now = time.monotonic()
+    with _client_event_lock:
+        if _client_event_day["day"] != day:
+            _client_event_day.update(day=day, count=0)
+            _client_event_times.clear()
+        if _client_event_day["count"] >= CLIENT_EVENTS_PER_DAY:
+            return False
+        times = _client_event_times[address]
+        while times and now - times[0] > CLIENT_EVENTS_WINDOW_S:
+            times.popleft()
+        if len(times) >= CLIENT_EVENTS_PER_ADDRESS:
+            return False
+        times.append(now)
+        _client_event_day["count"] += 1
+        return True
+
+
+@router.post("/client-events", status_code=204)
+def client_event(event: schemas.ClientEvent, request: Request, db: DB = Depends(get_db)):
+    """Count a problem only the browser can see, e.g. "signed in, but a request had no sign-in token, so it was
+    stopped". Holds nothing about the person. Read the counts with `python -m app.cli client-events`."""
+    day = datetime.now(timezone.utc).date().isoformat()
+    # behind Render's proxy the sender is the last address in X-Forwarded-For (the one the proxy added)
+    forwarded = request.headers.get("x-forwarded-for", "")
+    address = forwarded.split(",")[-1].strip() or (request.client.host if request.client else "")
+    if not _client_event_allowed(address, day):
+        return Response(status_code=204)  # dropped quietly: the browser doesn't retry
+    path = client_event_path(event.path)
+    log.warning("client_event=%s reason=%s path=%s", event.event, event.reason, path)
+    db.count_client_event(day, event.event, event.reason, path)
+    return Response(status_code=204)
 
 
 @router.get("/me", response_model=schemas.Me)
