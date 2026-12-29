@@ -45,30 +45,40 @@ export async function apiToken(): Promise<string | null> {
   return inFlight;
 }
 
-/** The token from the session itself: Neon Auth puts the API token (a JWT) on the session, and its client caches and
- * shares the session lookup, so this is one request at most (none when the page already looked). */
+/** The token from the session itself when it carries one (a JWT), else asked for on its own. Signed in but no token
+ * at all is an error, not "signed out": quietly asking as a visitor showed your email over the public board. */
 async function fetchToken(): Promise<string | null> {
   cached = null;
+  let session: Awaited<ReturnType<ReturnType<typeof authClient>["getSession"]>>;
   try {
-    const session = await authClient().getSession();
-    if (!session.data?.user) {
-      // only a clear "no one is signed in" is remembered; a failed lookup (API waking up, network) is asked again
-      if (!session.error) signedOutUntil = Date.now() + SIGNED_OUT_RECHECK_MS;
-      return null;
-    }
-    const token = jwtExpiry(session.data.session?.token) ? session.data.session.token : await separateToken();
-    if (!token) return null;
-    cached = { token, expires: jwtExpiry(token) ?? 0 };
-    return token;
+    session = await authClient().getSession();
+  } catch {
+    return null; // the lookup itself failed (network): asked again on the next call
+  }
+  if (!session.data?.user) {
+    // only a clear "no one is signed in" is remembered; a failed lookup (API waking up, network) is asked again
+    if (!session.error) signedOutUntil = Date.now() + SIGNED_OUT_RECHECK_MS;
+    return null;
+  }
+  const carried = session.data.session?.token;
+  const token = jwtExpiry(carried) ? carried : await separateToken();
+  if (!token) throw new Error("You're signed in, but the board couldn't get your sign-in token. Refresh the page.");
+  cached = { token, expires: jwtExpiry(token) ?? 0 };
+  return token;
+}
+
+/** Ask this site's /api/auth/token for the token directly. Not through authClient().token(): Neon's client routes
+ * /token through its get-session cache and hands back the cached session (no token) whenever the session came from
+ * the sign-in cookie cache, which is every page load after the first. */
+async function separateToken(): Promise<string | null> {
+  try {
+    const res = await fetch("/api/auth/token", { credentials: "same-origin", cache: "no-store" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { token?: unknown };
+    return typeof body.token === "string" && jwtExpiry(body.token) ? body.token : null;
   } catch {
     return null;
   }
-}
-
-/** Ask for the token on its own: only if the session didn't carry one. */
-async function separateToken(): Promise<string | null> {
-  const { data } = await authClient().token();
-  return data?.token ?? null;
 }
 
 /** When a JWT expires (ms), or null when the text isn't a JWT. */
