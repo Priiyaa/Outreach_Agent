@@ -88,8 +88,8 @@ def test_api_filter_flag_and_unwatch(tmp_path):
         client = TestClient(app)
         rows = client.get("/api/jobs", params={"watched": True}).json()["rows"]
         assert {r["company"] for r in rows} == {"Zed"} and all(r["watched"] for r in rows)
-        others = [r for r in client.get("/api/jobs").json()["rows"] if r["company"] != "Zed"]
-        assert others and not any(r["watched"] for r in others)
+        # the other companies' jobs here come from job lists, which the board doesn't show
+        assert {r["company"] for r in client.get("/api/jobs").json()["rows"]} == {"Zed"}
         assert [c["company"] for c in client.get("/api/watched").json()] == ["Zed"]
         assert client.delete("/api/watched/zed").json() == {"saved": 1}
         assert client.get("/api/watched").json() == []

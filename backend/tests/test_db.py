@@ -79,14 +79,14 @@ def test_list_duplicate_of_a_direct_job_is_hidden(tmp_path):
     direct = Job(source="ashby", board="acme", company="Acme", ext_id="U1", title="Eng",
                  url="https://jobs.ashbyhq.com/acme/U1", description="full text")
     db.record_board("simplify", "s", [listed], "2026-10-15T00:00:00")
-    assert [r["source"] for r in db.export_rows()] == ["simplify"]  # nothing better yet
+    assert [r["source"] for r in db.export_rows()] == []  # list rows are never shown
     db.record_board("ashby", "acme", [direct], "2026-10-16T00:00:00")
     assert [r["source"] for r in db.export_rows()] == ["ashby"]  # direct row wins
     assert db.stats()["open"] == 1
     assert count(db) == 2  # the list row is hidden, not deleted
 
 
-def test_closed_direct_job_does_not_hide_the_list_copy(tmp_path):
+def test_a_list_copy_stays_hidden_after_the_direct_job_closes(tmp_path):
     db = DB(tmp_path / "t.db")
     listed = Job(source="simplify", board="s", company="Acme", ext_id="x", title="Eng",
                  url="u", ats_ref="ashby:acme:u1")
@@ -95,4 +95,4 @@ def test_closed_direct_job_does_not_hide_the_list_copy(tmp_path):
     db.record_board("simplify", "s", [listed], "2026-10-15T00:00:00")
     db.record_board("ashby", "acme", [direct, other], "2026-10-15T00:00:00")
     db.record_board("ashby", "acme", [other], "2026-10-16T00:00:00")  # U1 taken down
-    assert sorted(r["source"] for r in db.export_rows()) == ["ashby", "simplify"]
+    assert sorted(r["source"] for r in db.export_rows()) == ["ashby"]  # the job is gone; the list's copy is no substitute

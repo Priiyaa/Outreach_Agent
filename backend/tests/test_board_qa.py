@@ -3,7 +3,7 @@ from app.db.repository import DB
 from app.domain import Job, clean_title
 from app.services.classify import classify_all, is_us_location
 from app.services.duplicates import group_duplicates
-from app.services.views import query_jobs
+from app.services.views import apply_job_edits, query_jobs
 
 JD = ("You will build backend services in Python and SQL on AWS, own features end to end and ship with a small team. "
       "We do not sponsor visas for this role. Requirements: 0-2 years of experience with APIs, testing and Kubernetes.")
@@ -32,6 +32,19 @@ def _job(i, title, posted, source="greenhouse", company="Acme", description=JD):
                description=description if source == "greenhouse" else "")
 
 
+def test_only_jobs_from_employers_own_pages_are_shown(tmp_path):
+    db = DB(tmp_path / "t.db")
+    db.record_board("greenhouse", "acme", [_job(1, "Backend Engineer", "2026-12-28")], "2026-12-28T00:00:00")
+    db.record_board("jobright", "list", [_job(2, "Frontend Engineer", "2026-12-27", source="jobright"),
+                                         _job(3, "Data Engineer", "2026-12-27", source="jobright")], "2026-12-28T00:00:00")
+    classify_all(db, {}, tmp_path)
+    assert [r["source"] for r in query_jobs(db, cs_related_only=False)] == ["greenhouse"]
+    # a list job someone already applied to stays, so no one loses a job they are tracking
+    listed = next(r for r in db.query("SELECT id FROM jobs WHERE title = 'Data Engineer'"))
+    apply_job_edits(db, {listed["id"]: {"status": "applied"}})
+    assert sorted(r["source"] for r in query_jobs(db, cs_related_only=False)) == ["greenhouse", "jobright"]
+
+
 def test_newest_first_means_the_day_it_was_posted_not_the_fetch(tmp_path):
     db = DB(tmp_path / "t.db")
     # one fetch finds all three: same first_seen, so only posted_at can order them
@@ -52,8 +65,23 @@ def test_an_aggregator_copy_folds_under_the_companys_own_posting(tmp_path):
                     "2026-12-28T00:00:00")
     classify_all(db, {}, tmp_path)
     rows = query_jobs(db, cs_related_only=False)
-    assert sorted((r["title"], r["source"]) for r in rows) == [
-        ("Backend Engineer (Payments)", "greenhouse"), ("Frontend Engineer", "jobright")]
+    assert sorted((r["title"], r["source"]) for r in rows) == [("Backend Engineer (Payments)", "greenhouse")]
     backend = next(r for r in rows if r["title"].startswith("Backend"))
     assert backend["sponsorship"] == "No"  # the company's own posting decides, not the list's "Unknown"
+    assert group_duplicates(db)["changed"] == 0  # a second pass rewrites nothing
+
+
+def test_postings_that_cannot_be_told_apart_show_as_one_row(tmp_path):
+    """A board lists several requisitions with the same title and no description: one row, the cities listed on it."""
+    db = DB(tmp_path / "t.db")
+    reqs = [_job(i, "Software Developer 1", "2026-12-28", company="General Atomics", description="")
+            for i in range(1, 5)]
+    reqs[1].location = reqs[3].location = "United States"
+    reqs.append(_job(9, "Software Developer 2", "2026-12-28", company="General Atomics", description=""))
+    db.record_board("greenhouse", "acme", reqs, "2026-12-28T00:00:00")
+    classify_all(db, {}, tmp_path)
+    rows = query_jobs(db, cs_related_only=False)
+    assert sorted(r["title"] for r in rows) == ["Software Developer 1", "Software Developer 2"]
+    dev1 = next(r for r in rows if r["title"] == "Software Developer 1")
+    assert dev1["location"] == "Austin, TX" and dev1["also_in"] == "United States"
     assert group_duplicates(db)["changed"] == 0  # a second pass rewrites nothing

@@ -41,6 +41,9 @@ jobs:
       - name: Check the secret is set
         run: test -n "$DATABASE_URL" || (echo "Add the DATABASE_URL repository secret first" && exit 1)
       - run: alembic upgrade head
+      # employers' own boards seen in list links (jobright, Simplify) since the last run: their postings carry the full
+      # description, so sponsorship and experience can be read instead of showing Unknown
+      - run: python -m app.cli discover
       - run: python -m app.cli fetch
       - run: python -m app.cli llm-classify
       - name: Re-rank jobs for your profile (the one saved on the board, else PROFILE_YAML; skipped if neither)
