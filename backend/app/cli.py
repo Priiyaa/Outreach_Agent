@@ -6,6 +6,7 @@ import csv
 import os
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
@@ -513,6 +514,106 @@ def cmd_latency(args, cfg: dict) -> None:
     print("\n".join(report.lines()))
 
 
+def _pct(x, ci=None) -> str:
+    if x is None:
+        return "n/a"
+    return f"{x:.1%}" + (f" (95% CI {ci[0]:.0%}-{ci[1]:.0%})" if ci else "")
+
+
+def cmd_accuracy(args, cfg: dict) -> None:
+    """Sample the jobs the board shows, check each is still open, have an LLM judge answer the board's questions from
+    the full posting, and write a worksheet (see services.accuracy)."""
+    from .services import accuracy
+
+    db = open_db(cfg["db_path"], ROOT)
+    shown = accuracy.shown_jobs(db)
+    if not shown:
+        sys.exit("The board shows no jobs: run a fetch first.")
+    extra = {r["id"]: dict(r) for r in db.query(
+        "SELECT id, source, board, ext_id, company_key, last_seen FROM jobs WHERE closed_at IS NULL")}
+    shown = [{**r, **extra.get(r["id"], {})} for r in shown]
+    picked = accuracy.sample(shown, args.n, args.seed)
+    params = {f"i{k}": r["id"] for k, r in enumerate(picked)}
+    descriptions = {r["id"]: r["description"] or "" for r in db.query(
+        f"SELECT id, description FROM jobs WHERE id IN ({', '.join(':' + k for k in params)})", **params)}
+
+    dup = accuracy.duplicate_rate(shown)
+    fresh = accuracy.freshness(shown, {r["id"]: r["last_seen"] for r in shown})
+    print(f"Board shows {len(shown)} jobs. Duplicate rows (same company, title and location): {dup['duplicate_rows']} "
+          f"({_pct(dup['rate'])}); same title in another city: {dup['same_title_other_city']}.")
+    if fresh.get("n"):
+        print(f"Last seen by a fetch: {_pct(fresh['within_24h'])} within 24 h, {_pct(fresh['within_48h'])} within 48 h, "
+              f"oldest {fresh['max_hours'] / 24:.1f} days ago.")
+
+    print(f"\nChecking {len(picked)} sampled postings on the employers' own sites ...")
+    open_status: dict[str, str] = {}
+    ashby: dict = {}
+    with requests.Session() as session, ThreadPoolExecutor(max_workers=8) as pool:
+        session.headers["User-Agent"] = cfg["http"]["user_agent"]
+        futures = {pool.submit(accuracy.check_open, r, session, ashby): r["id"] for r in picked}
+        for fut in as_completed(futures):
+            try:
+                open_status[futures[fut]] = fut.result()
+            except Exception:  # noqa: BLE001  (one odd site never stops the run)
+                open_status[futures[fut]] = "unknown"
+    counts = Counter(open_status.values())
+    print(f"  open {counts['open']}, closed {counts['closed']}, could not tell {counts['unknown']}")
+
+    verdicts: dict[str, dict] = {}
+    if not args.no_judge:
+        load_env_key(ROOT, "GEMINI_API_KEY")
+        judge = get_classifier(cfg)
+        if judge is None:
+            print("\nNo LLM judge (set llm.provider and GEMINI_API_KEY); labels are not checked. Use --no-judge to hide this.")
+        else:
+            from .services.llm import LLMUnavailable
+            print(f"\nJudging {len(picked)} postings with {judge.model} (paced to the free tier) ...")
+            for k, r in enumerate(picked, 1):
+                try:
+                    verdicts[r["id"]] = accuracy.judge(judge._generate, r, descriptions.get(r["id"], ""))
+                except LLMUnavailable as exc:
+                    print(f"  judge stopped after {k - 1}: {exc}")
+                    break
+                except ValueError:
+                    continue  # this one reply was refused or unreadable
+                print(f"  {k}/{len(picked)}", end="\r")
+    rows = accuracy.worksheet_rows(picked, descriptions, open_status, verdicts)
+    out = Path(args.out) if args.out else ROOT / cfg.get("eval_dir", "data/eval") / \
+        f"accuracy_{datetime.now(timezone.utc):%Y-%m-%d}.csv"
+    accuracy.write_csv(out, rows)
+    s = accuracy.score(rows)
+    print("\nBoard vs judge (before the disagreements are settled):")
+    for f in accuracy.FIELDS:
+        r = s[f]
+        print(f"  {f:<12} agree {r['right']}/{r['n']}  unsettled {r['unsettled']}")
+    print(f"\nWorksheet: {out}\nFill the blank truth_* cells (read the quote and the posting), then run "
+          f"`python -m app.cli accuracy-score {out}`.")
+
+
+def cmd_accuracy_score(args, cfg: dict) -> None:
+    from .services import accuracy
+
+    rows = accuracy.read_csv(Path(args.path))
+    s = accuracy.score(rows)
+    print(f"{len(rows)} sampled jobs\n")
+    print(f"{'what the board says':<22}{'accuracy':<34}{'n':>5}{'unsettled':>11}")
+    names = {"tech": "tech role", "us": "US location", "experience": "experience level", "sponsorship": "sponsorship",
+             "years": "years asked"}
+    for f in accuracy.FIELDS:
+        r = s[f]
+        print(f"{names[f]:<22}{_pct(r['accuracy'], r['ci95']):<34}{r['n']:>5}{r['unsettled']:>11}")
+    o, rec = s["open_now"], s["sponsorship_no_recall"]
+    print(f"{'still open':<22}{_pct(o['rate'], o['ci95']):<34}{o['n']:>5}{o['unknown']:>11}  (could not tell)")
+    if rec["n"]:
+        print(f"\n'No sponsorship' postings the board marks No: {rec['caught']}/{rec['n']} "
+              f"({_pct(rec['caught'] / rec['n'], rec['ci95'])})")
+    for f in accuracy.FIELDS:
+        if s[f]["wrong"]:
+            print(f"\nWrong {names[f]} ({len(s[f]['wrong'])}):")
+            for company, title, board, truth in s[f]["wrong"][:12]:
+                print(f"  board {board!r:<14} truth {truth!r:<14} {company}: {title}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="outreach-agent")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -553,6 +654,14 @@ def main(argv: list[str] | None = None) -> None:
     prune.add_argument("--full", action="store_true", help="also re-check every stored job against the US-tech rule")
     prune.add_argument("--vacuum", action="store_true", help="also compact the SQLite file afterwards")
 
+    acc = sub.add_parser("accuracy", help="measure the board's accuracy on a random sample of the jobs it shows")
+    acc.add_argument("--n", type=int, default=100, help="jobs to sample (default 100)")
+    acc.add_argument("--seed", type=int, default=0, help="sample seed, to repeat a run on the same jobs")
+    acc.add_argument("--no-judge", action="store_true", help="skip the LLM judge (only open/duplicate/fresh checks)")
+    acc.add_argument("--out", help="worksheet CSV (default data/eval/accuracy_<date>.csv)")
+    acc_score = sub.add_parser("accuracy-score", help="score a filled-in accuracy worksheet")
+    acc_score.add_argument("path", help="the worksheet CSV")
+
     args = parser.parse_args(argv)
     cfg = load_yaml("config.yaml")
     commands = {
@@ -561,6 +670,7 @@ def main(argv: list[str] | None = None) -> None:
         "sample": cmd_sample, "eval": cmd_eval, "copy-db": cmd_copy_db, "match": cmd_match, "prune": cmd_prune, "tune": cmd_tune, "digest": cmd_digest,
         "latency": cmd_latency,
     }
+    commands.update({"accuracy": cmd_accuracy, "accuracy-score": cmd_accuracy_score})
     commands[args.command](args, cfg)
 
 
