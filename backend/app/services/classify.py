@@ -158,7 +158,9 @@ _FOREIGN_COUNTRY = re.compile(
     r"|new\s+zealand|indonesia|malaysia|thailand|chile|serbia|bulgaria|hungary|lithuania|estonia|latvia"
     r"|greece|pakistan|bangladesh|ontario|british\s+columbia|quebec|alberta|emea|apac|latam|europe|asia"
     r"|international|costa\s+rica|iceland|croatia|kuwait|saudi\s+arabia|ksa|qatar|middle\s+east|armenia|uruguay|peru"
-    r"|united\s+kingdon)\b",
+    r"|slovakia|slovak\s+republic|slovenia|luxembourg|cyprus|malta|bosnia|albania|north\s+macedonia|moldova"
+    r"|belarus|kazakhstan|morocco|tunisia|ghana|sri\s+lanka|nepal|lebanon|bahrain|oman|ecuador|venezuela"
+    r"|guatemala|panama|dominican\s+republic|united\s+kingdon)\b",
     re.I,
 )
 _FOREIGN_CITY = re.compile(
@@ -208,7 +210,9 @@ _SPONSOR_NO = re.compile(
     r"|(?:unable|not\s+able|not\s+in\s+a\s+position|not\s+eligible)\s+to\s+(?:provide\s+|offer\s+)?"
     r"(?:visa\s+|immigration\s+)?sponsor"
     r"|\bno\s+(?:visa\s+|immigration\s+|h-?1b\s+)?sponsorship"
-    r"|without\s+(?:the\s+need\s+for\s+)?(?:current\s+or\s+future\s+)?(?:visa\s+|immigration\s+|employer\s+)?sponsorship"
+    # up to two words before "sponsorship": "without the need for employer visa sponsorship" (Invenergy), "without
+    # employment-based immigration sponsorship" (Duke Energy), "without Amentum visa sponsorship"
+    r"|without\s+(?:the\s+)?(?:need\s+for\s+)?(?:current\s+or\s+future\s+)?(?:[\w-]+,?\s+){0,2}sponsorship"
     r"(?!\s+for\s+an?\s+export)"  # Cloudflare: "... without sponsorship for an export license" is not about visas
     r"|(?:not\s+(?:offer|provide|available)|unavailable)[^.]{0,30}sponsorship"
     r"|sponsorship\s+(?:is\s+)?(?:not\s+(?:available|offered|provided)|unavailable)"
@@ -219,9 +223,31 @@ _SPONSOR_NO = re.compile(
     r"|currently\s+a\s+u\.?s\.?\s+citizen|\b(?:q|ts/sci|top\s+secret|secret)\s+clearance"
     # Accenture and many others: "work authorization that does not now or in the future require sponsorship of a visa".
     # Needs the "not": the plain question "Will you now or in the future require sponsorship?" says nothing either way.
-    r"|(?:not|n't)\s+(?:now\s+or\s+in\s+the\s+future|currently\s+or\s+in\s+the\s+future|now\s+or\s+later)?\s*"
-    r"require\s+(?:the\s+|any\s+)?(?:current\s+or\s+future\s+)?(?:employer\s+|company\s+|visa\s+|immigration\s+|employment\s+)?"
-    r"sponsorship"
+    # Campbell's: "who do not, now or in the future, require employer sponsorship"; TD: "must not require current or
+    # future TD sponsorship" (one free word is allowed before "sponsorship" for the company's name)
+    r"|(?:not|n't),?\s+(?:now\s+or\s+in\s+the\s+future|currently\s+or\s+in\s+the\s+future|now\s+or\s+later)?,?\s*"
+    r"require\s+(?:the\s+|any\s+)?(?:current\s+or\s+future\s+)?"
+    r"(?:employer\s+|company\s+|visa\s+|immigration\s+|employment\s+|\w+\s+)?sponsorship"
+    # Fiserv: "You must currently possess valid and unrestricted U.S. work authorization ... any candidate requiring
+    # sponsorship, now or in the future, will not be considered."
+    r"|unrestricted\s+(?:u\.?s\.?\s+)?work\s+authori[sz]ation"
+    r"|(?:requir|need)\w*\s+(?:visa\s+|immigration\s+|employer\s+)?sponsorship[^.]{0,60}"
+    r"(?:will\s+not|won't|cannot)\s+be\s+considered"
+    # Intel / MFS / CareBridge / Dimensional: "not eligible for (Intel immigration | (visa) | current or future VISA) sponsorship"
+    r"|(?:not|n't)\s+eligible\s+for\s+[^.]{0,40}?sponsorship"
+    # CarMax / Netsmart / Walmart: "Sponsorship (support) will not be considered | offered | available"
+    r"|sponsorship\s+(?:support\s+)?(?:will\s+not|won't|cannot)\s+be\s+(?:considered|offered|provided|available|supported)"
+    r"|not\s+a\s+position\s+for\s+which\s+[^.]{0,30}sponsorship"  # AspenTech
+    r"|(?:not|n't)\s+offer\s+employment\s+to\s+holders\s+of"  # Sentry: "... holders of F-1, J-1, and H-1 Visas"
+    r"|(?:not|n't)\s+participate\s+in\s+[^.]{0,30}sponsorship"  # State of Florida
+    # Morgan Stanley: "must not require, now or in the future, sponsorship for employment visa status"
+    r"|(?:not|n't)\s+require,\s+now\s+or\s+in\s+the\s+future,\s+sponsorship"
+    r"|not\s+open\s+(?:to|for)\s+[^.]{0,20}sponsorship"  # Daimler Truck: "not open for Visa sponsorship"
+    r"|not\s+a\s+visa[\s-]sponsored"  # Duke Energy: "This is not a Visa Sponsored Position"
+    r"|without\s+(?:the\s+)?need\s+for\s+[^.]{0,30}sponsored\s+visa"  # GAF: "without need for employer sponsored visa"
+    r"|(?:not|n't)\s+anticipate\s+providing\s+[^.]{0,20}sponsorship"  # MUFG
+    r"|(?:not|n't)\s+qualify\s+for\s+[^.]{0,20}sponsor"  # Nationwide: "does not qualify for employer sponsored work authorization"
+    r"|(?:not|n't)\s+currently\s+(?:support|offer|provide)\s+[^.]{0,20}sponsorship"  # "does not currently support H-1B Visa Sponsorship"
     r"|without\s+(?:now\s+or\s+in\s+the\s+future\s+)?requiring\s+(?:current\s+or\s+future\s+)?(?:visa\s+|immigration\s+|employer\s+)?"
     r"sponsorship",
     re.I,
@@ -233,7 +259,10 @@ _SPONSOR_YES = re.compile(
     r"|(?:offer|provide|support)s?\s+(?:visa\s+|immigration\s+)?sponsorship"
     r"|(?:open|willing)\s+to\s+sponsor"
     r"|sponsorship\s+(?:is\s+)?(?:available|offered|provided)"
-    r"|h-?1b\s+(?:visa\s+)?(?:sponsorship\s+)?(?:is\s+)?(?:available|supported|offered)",
+    r"|h-?1b\s+(?:visa\s+)?(?:sponsorship\s+)?(?:is\s+)?(?:available|supported|offered)"
+    r"|consider\s+sponsoring"  # Capital One: "will consider sponsoring a new qualified applicant"
+    r"|visa\s+sponsorship\s+and\s+[^.]{0,30}?\s(?:is|are)\s+available"  # Clera: "... and relocation support are available"
+    r"|support\s+for\s+(?:relocation\s+and\s+)?visas?\b",  # HUD: "We provide support for relocation and visas"
     re.I,
 )
 _NOTE_SPONSORSHIP = re.compile(r"Sponsorship:\s*([^;]+)")
