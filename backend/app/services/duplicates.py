@@ -3,10 +3,11 @@ so the board showed the same job five times. Each job gets a fingerprint of its 
 its own city names taken out; jobs sharing a fingerprint are one role. The board shows one row per role, with the
 other cities listed on it ("also in Austin, TX; Seattle, WA"), and the rest are hidden, not deleted.
 
-Curated lists (jobright, simplify) carry no description, so their copy of a role never shares a fingerprint with the
-company's own posting. When the company's own board has a posting with the same company and title, the list's copy is
-folded under it: the direct posting is the source of truth for experience and sponsorship, and the board no longer
-shows two rows that disagree about the same job.
+Postings without a description (curated lists such as jobright and simplify, and short direct postings) have no
+fingerprint, so they are grouped by company and title instead: nothing else tells them apart, and ten rows of "General
+Atomics, Software Developer 1" read as one job listed ten times. Within such a group the shown row is the company's
+own posting with a full description when there is one (it is the source of truth for experience and sponsorship),
+else a direct posting, else the first seen; the others are folded under it and their cities listed on it.
 
 Jobs you have acted on (saved, applied, skipped, labelled) are never folded away: each stays its own row.
 """
@@ -24,7 +25,6 @@ _LEAD_ORDER = {"applied": 0, "saved": 1, "skipped": 2}  # which posting a role's
 def _touched(r) -> bool:
     return r["status"] != "new" or bool(r["labelled"])
 
-_DIRECT = ", ".join(f"'{s}'" for s in DIRECT_SOURCES)
 # a job anyone acted on: the strongest action decides how it ranks as the role's shown row
 _STATUS_SQL = (
     "COALESCE((SELECT CASE MIN(CASE s.status WHEN 'applied' THEN 0 WHEN 'saved' THEN 1 WHEN 'skipped' THEN 2 "
@@ -81,9 +81,9 @@ def group_duplicates(db) -> dict:
     Returns {"roles": roles posted in more than one place, "hidden": postings folded away}."""
     fill_role_keys(db)
     # rows that no longer belong to any group (closed, or no fingerprint) go back to normal
-    # (open curated-list rows are handled by _fold_list_copies below)
+    # (open rows without a fingerprint are handled by _fold_same_title below)
     db.execute("UPDATE jobs SET dup_of = NULL, also_in = '' WHERE (dup_of IS NOT NULL OR also_in != '') "
-               f"AND (closed_at IS NOT NULL OR (COALESCE(role_key, '') = '' AND source IN ({_DIRECT})))")
+               "AND closed_at IS NOT NULL")
     rows = db.query(
         "SELECT j.id, j.role_key, j.location, j.first_seen, j.dup_of, j.also_in, " + _STATUS_SQL +
         "FROM jobs j WHERE j.closed_at IS NULL AND j.role_key != ''")
@@ -108,29 +108,56 @@ def group_duplicates(db) -> dict:
 
     changes = [{"id": r["id"], "dup_of": want[r["id"]][0], "also_in": want[r["id"]][1]}
                for r in rows if (r["dup_of"], r["also_in"] or "") != want[r["id"]]]
-    list_copies = _fold_list_copies(db)
-    changes += list_copies["changes"]
+    same_title = _fold_same_title(db, want)
+    changes += same_title["changes"]
     for i in range(0, len(changes), 500):
         db.execute("UPDATE jobs SET dup_of = :dup_of, also_in = :also_in WHERE id = :id", changes[i:i + 500])
-    return {"roles": roles, "hidden": hidden + list_copies["hidden"], "changed": len(changes)}
+    return {"roles": roles + same_title["roles"], "hidden": hidden + same_title["hidden"], "changed": len(changes)}
 
 
-def _fold_list_copies(db) -> dict:
-    """Fold each open curated-list row under the company's own posting of the same title, when there is one.
-    Returns {"hidden": rows folded, "changes": rows whose dup_of must change}."""
+def _vague(location: str) -> bool:
+    """'United States' or no location: a poorer shown row than one naming a city."""
+    return (location or "").strip().lower() in ("", "united states", "us", "usa", "remote", "united states of america")
+
+
+def _fold_same_title(db, fingerprinted: dict[str, tuple]) -> dict:
+    """Group open postings that have no fingerprint by company and title (see the module notes). `fingerprinted` is
+    the grouping already decided for postings with one: id -> (dup_of, also_in).
+    Returns {"roles", "hidden", "changes": rows whose dup_of or also_in must change}."""
     rows = db.query(
-        "SELECT j.id, j.source, j.company_key, j.title, j.dup_of, j.also_in, " + _STATUS_SQL +
-        "FROM jobs j WHERE j.closed_at IS NULL AND COALESCE(j.company_key, '') != ''")
-    direct: dict[tuple, str] = {}
-    for r in sorted(rows, key=lambda r: r["id"]):
-        if r["source"] in DIRECT_SOURCES:
-            direct.setdefault((r["company_key"], title_key(r["title"])), r["id"])
-    hidden, changes = 0, []
+        "SELECT j.id, j.source, j.company_key, j.title, j.role_key, j.location, j.first_seen, j.dup_of, j.also_in, "
+        + _STATUS_SQL + "FROM jobs j WHERE j.closed_at IS NULL AND COALESCE(j.company_key, '') != ''")
+    groups: dict[tuple, list] = {}
     for r in rows:
-        if r["source"] in DIRECT_SOURCES:
+        groups.setdefault((r["company_key"], title_key(r["title"])), []).append(r)
+
+    roles = hidden = 0
+    changes = []
+    for members in groups.values():
+        loose = [r for r in members if not r["role_key"]]  # no fingerprint: this pass decides their grouping
+        if not loose:
             continue
-        target = None if _touched(r) else direct.get((r["company_key"], title_key(r["title"])))
-        hidden += target is not None
-        if (r["dup_of"], r["also_in"] or "") != (target, ""):
-            changes.append({"id": r["id"], "dup_of": target, "also_in": ""})
-    return {"hidden": hidden, "changes": changes}
+        want = {r["id"]: (None, "") for r in loose}
+        # a shown posting with a full description, the company's own first
+        described = sorted((r for r in members if r["role_key"] and fingerprinted.get(r["id"], (None,))[0] is None),
+                           key=lambda r: (r["source"] not in DIRECT_SOURCES, r["first_seen"] or "", r["id"]))
+        if described:
+            shown, rest = described[0], loose
+        else:
+            loose.sort(key=lambda r: (_LEAD_ORDER.get(r["status"], 3 if r["labelled"] else 4),
+                                      r["source"] not in DIRECT_SOURCES, _vague(r["location"]),
+                                      r["first_seen"] or "", r["id"]))
+            shown, rest = loose[0], loose[1:]
+        folded = [r for r in rest if not _touched(r)]
+        if folded:
+            roles += 1
+            hidden += len(folded)
+            for r in folded:
+                want[r["id"]] = (shown["id"], "")
+            if not described:  # a fingerprinted shown row keeps the cities its own group listed
+                places = list(dict.fromkeys(r["location"] for r in folded
+                                            if r["location"] and r["location"] != shown["location"]))
+                want[shown["id"]] = (None, "; ".join(places))
+        changes += [{"id": r["id"], "dup_of": want[r["id"]][0], "also_in": want[r["id"]][1]}
+                    for r in loose if (r["dup_of"], r["also_in"] or "") != want[r["id"]]]
+    return {"roles": roles, "hidden": hidden, "changes": changes}

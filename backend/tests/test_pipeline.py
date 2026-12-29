@@ -162,9 +162,9 @@ def test_lists_dedupe_and_discover(tmp_path):
         # 1 direct Ashby + 2 active Simplify (one inactive skipped) + 2 Jobright
         assert "5 jobs fetched from 3/3 boards: 5 new" in run_cli("fetch")
 
-        # Simplify's copy of Flaky's Ashby posting is hidden: the company's own board has the full record
-        assert "Wrote 4 jobs" in run_cli("export")
-        assert sorted(r["source"] for r in read_export(tmp_path)) == ["ashby", "jobright", "jobright", "simplify"]
+        # only the company's own board is shown; the lists are read to discover boards
+        assert "Wrote 1 jobs" in run_cli("export")
+        assert sorted(r["source"] for r in read_export(tmp_path)) == ["ashby"]
 
         discovered_file = tmp_path / "config" / "companies.discovered.yaml"
         discovered_file.write_text("lever:\n  - {name: Older, slug: olderco}\n")  # found on an earlier run
@@ -180,7 +180,7 @@ def test_lists_dedupe_and_discover(tmp_path):
         assert "6 jobs fetched from 4/4 boards: 1 new" in run_cli("fetch")
         run_cli("export")
         rows = read_export(tmp_path)
-        assert sorted(r["source"] for r in rows) == ["ashby", "greenhouse", "jobright", "jobright"]
+        assert sorted(r["source"] for r in rows) == ["ashby", "greenhouse"]
         (newco,) = [r for r in rows if r["source"] == "greenhouse"]
         assert int(newco["description_chars"]) > 0
 
