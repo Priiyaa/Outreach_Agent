@@ -1,6 +1,6 @@
 import type { components } from "./api-types";
 import { getAccessCode } from "./auth";
-import { SIGN_IN_ENABLED, apiToken, clearApiToken, noteAuthMode, signInEnabled } from "./auth/client";
+import { SIGN_IN_ENABLED, apiToken, dropApiToken, noteAuthMode, signInEnabled } from "./auth/client";
 import { type Filters, toParams } from "./filters";
 
 type Schemas = components["schemas"];
@@ -66,7 +66,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res = first.res;
   if (res.status === 401 && first.sentToken) {
     // the API turned the sign-in token down (expired, or it couldn't check it while waking up): get a new one, once
-    clearApiToken();
+    dropApiToken();
     ({ res } = await attempt());
   }
   if (!res.ok) {

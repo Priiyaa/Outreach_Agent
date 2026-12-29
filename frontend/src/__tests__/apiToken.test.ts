@@ -78,3 +78,70 @@ it("signed in but no token to be had: an error, not a quiet visit as signed out"
   token.mockResolvedValue(new Response(JSON.stringify({ token: t })));
   expect(await apiToken()).toBe(t); // nothing remembered: the next call tries again
 });
+
+describe("signed in, a request never goes out as a visitor", () => {
+  const user = (t: string) => ({ data: { user: { id: "u" }, session: { token: t } } });
+  let logged: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => logged.mockRestore());
+
+  it("the session lookup fails twice: an error, logged, not the public board", async () => {
+    getSession.mockRejectedValue(new TypeError("network"));
+    const { apiToken, noteSignedIn } = await client();
+    noteSignedIn(); // the header shows your email
+    await expect(apiToken()).rejects.toThrow(/couldn't get your sign-in token/);
+    expect(getSession).toHaveBeenCalledTimes(2); // tried once more first
+    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/\[sign-in\]/));
+  });
+
+  it("a lookup error (not a clear 'signed out') counts as a failure too", async () => {
+    getSession.mockResolvedValue({ data: null, error: { status: 503 } });
+    const { apiToken, noteSignedIn } = await client();
+    noteSignedIn();
+    await expect(apiToken()).rejects.toThrow(/couldn't get your sign-in token/);
+  });
+
+  it("one failed lookup, then it works: your token, no error", async () => {
+    const t = jwt(Date.now() / 1000 + 900);
+    getSession.mockRejectedValueOnce(new TypeError("network")).mockResolvedValue(user(t));
+    const { apiToken, noteSignedIn } = await client();
+    noteSignedIn();
+    expect(await apiToken()).toBe(t);
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("the session really ended: a visitor from then on, no error", async () => {
+    getSession.mockResolvedValue({ data: null });
+    const { apiToken, noteSignedIn } = await client();
+    noteSignedIn(); // the page still showed you signed in
+    expect(await apiToken()).toBeNull();
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("after signing out: a visitor, no error", async () => {
+    const t = jwt(Date.now() / 1000 + 900);
+    getSession.mockResolvedValueOnce(user(t));
+    const { apiToken, clearApiToken } = await client();
+    expect(await apiToken()).toBe(t);
+    clearApiToken(); // signed out
+    getSession.mockRejectedValue(new TypeError("network"));
+    expect(await apiToken()).toBeNull();
+  });
+
+  it("the API turns the token down and no new one comes: the retry is stopped, not sent without a token", async () => {
+    const t = jwt(Date.now() / 1000 + 900);
+    getSession.mockResolvedValueOnce(user(t)).mockRejectedValue(new TypeError("network"));
+    const calls: string[] = [];
+    token.mockImplementation(async (url: string) => {
+      calls.push(url);
+      if (url.endsWith("/api/meta")) return new Response(JSON.stringify({ auth_mode: "neon" }));
+      return new Response(JSON.stringify({ detail: "expired" }), { status: 401 });
+    });
+    await client();
+    const { api } = await import("@/lib/api");
+    await expect(api.profile()).rejects.toThrow(/couldn't get your sign-in token/);
+    expect(calls.filter((u) => u.endsWith("/api/profile"))).toHaveLength(1); // only the try that carried a token
+  });
+});

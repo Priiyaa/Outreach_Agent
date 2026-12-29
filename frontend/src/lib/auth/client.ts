@@ -30,15 +30,32 @@ export function authClient(): ReturnType<typeof createAuthClient> {
 let cached: { token: string; expires: number } | null = null;
 let signedOutUntil = 0; // when we last found no one signed in, so a signed-out visitor isn't asked again on every call
 let inFlight: Promise<string | null> | null = null; // calls made together share one lookup
+let knownSignedIn = false; // the page has seen you signed in: from then on, a request with no token is an error
 const SIGNED_OUT_RECHECK_MS = 5 * 60_000;
+const NO_TOKEN_RETRY_MS = 500;
+const NO_TOKEN =
+  "You're signed in, but the board couldn't get your sign-in token, so it didn't load the public board instead. Refresh the page.";
 
 /** A short-lived sign-in token for the API (Neon Auth issues 15-minute tokens), or null when signed out. Reused
  * until a minute before it expires. Asks for a token only when there is a session: asking while signed out answers
- * 401, which filled a visitor's console with errors on every call. */
+ * 401, which filled a visitor's console with errors on every call.
+ *
+ * Once the page has seen you signed in, null is never a quiet answer: a request with no token gets the public board
+ * (200, your saved jobs gone) and nobody notices. A failed lookup is tried once more, then it's an error. */
 export async function apiToken(): Promise<string | null> {
   if (!signInEnabled()) return null;
   if (cached && cached.expires - Date.now() > 60_000) return cached.token;
-  if (Date.now() < signedOutUntil) return null;
+  if (!knownSignedIn && Date.now() < signedOutUntil) return null;
+  const token = await lookUp();
+  if (token || !knownSignedIn) return token;
+  await new Promise((resolve) => setTimeout(resolve, NO_TOKEN_RETRY_MS));
+  const again = await lookUp();
+  if (again || !knownSignedIn) return again;
+  console.error("[sign-in] signed in, but no sign-in token: stopped a request that would have gone out as a visitor");
+  throw new Error(NO_TOKEN);
+}
+
+function lookUp(): Promise<string | null> {
   inFlight ??= fetchToken().finally(() => {
     inFlight = null;
   });
@@ -57,12 +74,16 @@ async function fetchToken(): Promise<string | null> {
   }
   if (!session.data?.user) {
     // only a clear "no one is signed in" is remembered; a failed lookup (API waking up, network) is asked again
-    if (!session.error) signedOutUntil = Date.now() + SIGNED_OUT_RECHECK_MS;
+    if (!session.error) {
+      signedOutUntil = Date.now() + SIGNED_OUT_RECHECK_MS;
+      knownSignedIn = false; // the session really ended: going on as a visitor is right
+    }
     return null;
   }
+  knownSignedIn = true;
   const carried = session.data.session?.token;
   const token = jwtExpiry(carried) ? carried : await separateToken();
-  if (!token) throw new Error("You're signed in, but the board couldn't get your sign-in token. Refresh the page.");
+  if (!token) throw new Error(NO_TOKEN);
   cached = { token, expires: jwtExpiry(token) ?? 0 };
   return token;
 }
@@ -96,10 +117,17 @@ function jwtExpiry(token: string | undefined | null): number | null {
  * your email. */
 export function noteSignedIn(): void {
   signedOutUntil = 0;
+  knownSignedIn = true;
 }
 
-/** Forget the cached token (after signing in or out). */
+/** Forget the token the API turned down, and get a new one on the next call. You're still signed in. */
+export function dropApiToken(): void {
+  cached = null;
+}
+
+/** Forget everything about who is signed in (after signing in or out). */
 export function clearApiToken(): void {
   cached = null;
   signedOutUntil = 0;
+  knownSignedIn = false;
 }
