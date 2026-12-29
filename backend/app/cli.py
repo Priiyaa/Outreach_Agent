@@ -20,6 +20,7 @@ from .services.ats_urls import parse_ats_url
 from .services.classify import classify_all
 from .services.llm import get_classifier, load_env_key, run_llm_stage
 from .services.match import all_profiles, load_active_profile, profile_to_dict, score_all
+from .services.sectors import sync_sector_tags
 from .services.storage import RETENTION_DAYS, jobs_worth_storing, prune_database
 from .services.tune import evaluate as tune_evaluate
 from .services.watch import sync_watched, watched_summary, watched_targets
@@ -31,7 +32,7 @@ from .sources.base import NotFound
 ROOT = Path(__file__).resolve().parent.parent
 
 # Where fetch targets come from: your companies, boards found by `discover`, and curated lists.
-CONFIG_FILES = ("companies.yaml", "companies.discovered.yaml", "companies.yc.yaml", "lists.yaml")
+CONFIG_FILES = ("companies.yaml", "companies.discovered.yaml", "companies.yc.yaml", "companies.public.yaml", "lists.yaml")
 
 
 def load_yaml(name: str, optional: bool = False) -> dict:
@@ -121,6 +122,8 @@ def cmd_fetch(args, cfg: dict, on_stage=_no_stage) -> None:
                     if (s, e["slug"].lower()) not in have and (not args.source or s == args.source)]
     if not args.source and not args.company:
         sync_tags(db, targets)  # YC batch labels follow config/companies.yc.yaml
+    # universities and government employers, for their own tab: from every configured board, even on a partial fetch
+    sync_sector_tags(db, select_targets(None, None) + watched_targets(db))
     targets = with_saved_descriptions(db, targets, retention_days(cfg))
     run_ts = datetime.now(timezone.utc).isoformat()
     fetched = new_total = closed_total = ok_boards = done = 0
@@ -487,6 +490,29 @@ def cmd_copy_db(args, cfg: dict) -> None:
     print("\nCopied and verified: " + ", ".join(f"{n} {t}" for t, n in copied.items()))
 
 
+def cmd_latency(args, cfg: dict) -> None:
+    """P50/P95 of the rules, the job list API and drafting (services.latency)."""
+    from fastapi.testclient import TestClient
+
+    from .api.deps import get_db, get_writer
+    from .main import app
+    from .services import latency
+
+    db = open_db(cfg["db_path"], ROOT)
+    writer = None if args.fake else get_writer()
+    if not args.fake and args.runs > 0 and writer is None:
+        sys.exit("Real drafts need GEMINI_API_KEY (environment or backend/.env). Try --fake for a free dry run.")
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        with TestClient(app) as client:
+            report = latency.run(db, ROOT, client, writer, args.runs, args.fake,
+                                 on_progress=lambda i: print(f"\rDraft {i}/{args.runs}", end="", flush=True))
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+    print()
+    print("\n".join(report.lines()))
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="outreach-agent")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -519,6 +545,9 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("eval", help="precision and recall of the labels against your hand labels")
     copy = sub.add_parser("copy-db", help="copy the local SQLite data into another database (e.g. hosted Postgres)")
     copy.add_argument("--to", help="destination SQLAlchemy URL, e.g. postgresql+psycopg2://user:pass@host/db")
+    lat = sub.add_parser("latency", help="P50/P95 of the rules, the job list API and drafting")
+    lat.add_argument("--fake", action="store_true", help="free dry run: a fake model, no API calls")
+    lat.add_argument("--runs", type=int, default=20, help="drafts to write (each is a real model request; 0 = skip)")
     prune = sub.add_parser("prune", help="delete closed and old jobs you haven't saved or applied to")
     prune.add_argument("--dry-run", action="store_true", help="only count what would be deleted")
     prune.add_argument("--full", action="store_true", help="also re-check every stored job against the US-tech rule")
@@ -530,6 +559,7 @@ def main(argv: list[str] | None = None) -> None:
         "fetch": cmd_fetch, "classify": cmd_classify, "check": cmd_check, "export": cmd_export,
         "discover": cmd_discover, "discover-yc": cmd_discover_yc, "stats": cmd_stats, "llm-classify": cmd_llm_classify,
         "sample": cmd_sample, "eval": cmd_eval, "copy-db": cmd_copy_db, "match": cmd_match, "prune": cmd_prune, "tune": cmd_tune, "digest": cmd_digest,
+        "latency": cmd_latency,
     }
     commands[args.command](args, cfg)
 

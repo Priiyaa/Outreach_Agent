@@ -173,11 +173,22 @@ _FOREIGN_CITY = re.compile(
 )
 
 
+# ISO 3166 three-letter codes as some ATSs print them: "Maidenhead (GBR)", "Toronto, CAN". Upper case only, so "can" and
+# "ind" in ordinary words never match.
+_FOREIGN_ISO3 = re.compile(
+    r"(?:\(|,\s*|\b)(?:GBR|CAN|IND|DEU|FRA|NLD|IRL|ISR|AUS|NZL|JPN|CHN|SGP|MEX|BRA|ARG|COL|CHL|POL|ESP|PRT|ITA|CHE|AUT"
+    r"|SWE|NOR|DNK|FIN|BEL|CZE|ROU|HUN|GRC|TUR|ARE|SAU|KOR|TWN|HKG|PHL|IDN|MYS|THA|VNM|ZAF|NGA|KEN|EGY|UKR|SRB|BGR"
+    r"|HRV|EST|LTU|LVA|CRI|URY|PER)(?:\)|\b)"
+)
+
+
 def is_us_location(location: str) -> bool:
     """True unless the location clearly looks non-US. Blank and plain 'Remote' count as US (kept)."""
     loc = (location or "").strip()
     if not loc:
         return True
+    if _FOREIGN_ISO3.search(loc) and not (_STATE_NAMES.search(loc) or _US_WORDS.search(loc)):
+        return False
     if _STATE_NAMES.search(loc) or _US_WORDS.search(loc):
         return True
     if _FOREIGN_COUNTRY.search(loc):

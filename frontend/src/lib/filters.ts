@@ -17,7 +17,15 @@ export type Filters = {
   sinceDays: number;
   /** One company only (its key); "" = all. Used by the Applied companies page. */
   company: string;
+  /** Which employers: "company" (the Jobs tab), "public" (the Universities & government tab), one of those two
+   * kinds, or "" for all. */
+  sector: Sector;
 };
+
+/** Signed out, the board shows jobs posted in the last this-many days (the API's PUBLIC_DAYS). */
+export const PUBLIC_DAYS = 7;
+
+export type Sector = "" | "company" | "public" | "university" | "government";
 
 // An empty list means "all" to the API. Best match first: the score already hides jobs too senior for the profile,
 // so experience starts open; status starts narrowed to what you would act on.
@@ -37,6 +45,7 @@ export const DEFAULT_FILTERS: Filters = {
   location: "",
   sinceDays: 0,
   company: "",
+  sector: "",
 };
 
 /** Query string for the API: repeatable params for lists, the rest as single values. */
@@ -55,6 +64,7 @@ export function toParams(f: Filters, paging?: { limit: number; offset: number })
   if (f.location.trim()) p.set("location", f.location.trim());
   if (f.sinceDays > 0) p.set("since_days", String(f.sinceDays));
   if (f.company) p.set("company", f.company);
+  if (f.sector) p.set("sector", f.sector);
   p.set("sort", f.sort);
   if (f.minScore > 0) p.set("min_score", String(f.minScore));
   if (paging) {

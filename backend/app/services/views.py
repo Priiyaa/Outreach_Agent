@@ -6,6 +6,9 @@ import io
 from datetime import datetime, timedelta, timezone
 
 from ..db.repository import HIDDEN_DUPLICATE, SPONSORSHIP_VALUES, STATUS_VALUES
+from ..domain import clean_title
+from .roles import title_family
+from .sectors import SECTORS, sector_clause
 from .watch import sync_watched
 
 STATUS_LABELS = {"new": "New", "saved": "Saved", "applied": "Applied", "skipped": "Skipped"}
@@ -28,9 +31,12 @@ CSV_COLUMNS = [
 # untouched). Signed out, :profile is "" and both joins come up empty: a plain public board.
 _FROM = ("FROM jobs LEFT JOIN job_matches m ON m.job_id = jobs.id AND m.profile = :profile "
          "LEFT JOIN user_job_state s ON s.job_id = jobs.id AND s.profile = :profile ")
+# "Newest" means the day the company posted it. first_seen alone is the time of the fetch that found the job, the same
+# for every job one fetch adds, so sorting by it fell through to company name (A to Z).
+_POSTED = "COALESCE(NULLIF(jobs.posted_at, ''), SUBSTR(jobs.first_seen, 1, 10))"
 SORTS = {
-    "newest": "jobs.first_seen DESC, jobs.company, jobs.title, jobs.id",
-    "match": "m.score DESC, jobs.first_seen DESC, jobs.company, jobs.title, jobs.id",
+    "newest": f"{_POSTED} DESC, jobs.first_seen DESC, jobs.company, jobs.title, jobs.id",
+    "match": f"m.score DESC, {_POSTED} DESC, jobs.first_seen DESC, jobs.company, jobs.title, jobs.id",
 }
 
 _SELECT = (
@@ -48,6 +54,8 @@ _SELECT = (
     "AND o.status = 'applied' AND oj.company_key = jobs.company_key AND o.job_id != jobs.id) AS applied_elsewhere, "
     "COALESCE((SELECT t.detail FROM company_tags t WHERE t.company_key = jobs.company_key AND t.tag = 'yc'), '') "
     "AS yc_batch, "
+    "COALESCE((SELECT t.detail FROM company_tags t WHERE t.company_key = jobs.company_key AND t.tag = 'sector'), '') "
+    "AS sector, "
     "(SELECT l.label FROM match_labels l WHERE l.job_id = jobs.id AND l.profile = :profile) AS match_label, "
     "jobs.also_in "
     f"{_FROM}"
@@ -69,6 +77,7 @@ def _build_where(
     min_score: int = 0,
     watched_only: bool = False,
     yc_only: bool = False,
+    sector: str = "",
     company_key: str = "",
     **multi: list[str] | None,
 ) -> tuple[str, dict]:
@@ -108,6 +117,10 @@ def _build_where(
         params["min_score"] = int(min_score)
     if yc_only:
         where.append("jobs.company_key IN (SELECT company_key FROM company_tags WHERE tag = 'yc')")
+    if sector:
+        where.append(sector_clause(sector))
+        if sector in SECTORS:
+            params["sector"] = sector
     if watched_only:
         where.append("jobs.company_key IN (SELECT company_key FROM watched_companies WHERE profile = :profile)")
     if company_key:
@@ -131,7 +144,16 @@ def query_jobs(db, *, limit: int | None = None, offset: int = 0, sort: str = "ne
     sql = _SELECT + f"WHERE {where} ORDER BY {SORTS[sort]}"
     if limit:
         sql += f" LIMIT {int(limit)} OFFSET {int(offset)}"
-    return [dict(r) for r in db.query(sql, **params)]
+    return [_for_display(dict(r)) for r in db.query(sql, **params)]
+
+
+def _for_display(row: dict) -> dict:
+    """Clean up rows stored before titles were cleaned on the way in, and give every row a role family: the LLM's
+    when it read the posting, otherwise the one its title names."""
+    row["title"] = clean_title(row["title"])
+    if "role_family" in row and not row["role_family"]:
+        row["role_family"] = title_family(row["title"])
+    return row
 
 
 def job_stats(db, **filters) -> dict:

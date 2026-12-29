@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient, clearApiToken } from "@/lib/auth/client";
+import ResetPasswordForm from "./ResetPasswordForm";
 
 const field = "w-full rounded-md border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700";
 
@@ -11,7 +12,7 @@ const field = "w-full rounded-md border border-zinc-300 bg-transparent px-3 py-2
 export default function SignInForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
+  const [mode, setMode] = useState<"sign-in" | "sign-up" | "reset">("sign-in");
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -44,6 +45,26 @@ export default function SignInForm() {
       setBusy(false);
     }
   };
+
+  if (mode === "reset")
+    return (
+      <ResetPasswordForm
+        initialEmail={form.email}
+        onBack={() => {
+          setMode("sign-in");
+          setError("");
+        }}
+        onDone={async (email, password) => {
+          // signed straight in with the new password; if that fails, they can sign in by hand
+          const result = await authClient().signIn.email({ email, password });
+          if (result.error) {
+            setForm({ ...form, email, password: "" });
+            setMode("sign-in");
+            setError("Password changed. Sign in with your new password.");
+          } else done();
+        }}
+      />
+    );
 
   return (
     <div className="mx-auto max-w-sm space-y-6 py-10">
@@ -86,9 +107,24 @@ export default function SignInForm() {
             onChange={(e) => setForm({ ...form, email: e.target.value })}
           />
         </label>
-        <label className="block space-y-1 text-sm">
-          <span>Password</span>
+        <div className="space-y-1 text-sm">
+          <div className="flex justify-between">
+            <label htmlFor="password">Password</label>
+            {mode === "sign-in" && (
+              <button
+                type="button"
+                className="text-xs text-blue-700 underline dark:text-blue-400"
+                onClick={() => {
+                  setMode("reset");
+                  setError("");
+                }}
+              >
+                Forgot password?
+              </button>
+            )}
+          </div>
           <input
+            id="password"
             className={field}
             type="password"
             required
@@ -97,7 +133,7 @@ export default function SignInForm() {
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
           />
-        </label>
+        </div>
         {error && (
           <p role="alert" className="rounded-md bg-red-100 px-3 py-2 text-sm dark:bg-red-950/40">
             {error}

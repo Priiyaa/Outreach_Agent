@@ -30,6 +30,7 @@ const job: Job = {
   match_reasons: "",
   watched: false,
   yc_batch: "",
+  sector: "",
   match_label: null,
   also_in: "",
   applied_elsewhere: 0,
@@ -153,6 +154,23 @@ describe("JobsTable", () => {
   it("labels Y Combinator companies with their batch", () => {
     render(<JobsTable rows={[{ ...job, yc_batch: "W24" }]} meta={meta} edits={{}} onSave={() => {}} onDraft={() => {}} />);
     expect(screen.getByText("YC W24")).toHaveAttribute("title", "Y Combinator company, batch W24");
+  });
+
+  it("marks universities as cap-exempt and government employers as government", () => {
+    render(
+      <JobsTable
+        rows={[
+          { ...job, id: "u", sector: "university" },
+          { ...job, id: "g", sector: "government" },
+        ]}
+        meta={meta}
+        edits={{}}
+        onSave={() => {}}
+        onDraft={() => {}}
+      />,
+    );
+    expect(screen.getByText("University · cap-exempt")).toHaveAttribute("title", expect.stringContaining("H-1B cap"));
+    expect(screen.getByText("Government")).toBeInTheDocument();
   });
 
   it("labels a match good or bad, and a second click clears it", async () => {

@@ -25,6 +25,7 @@ class Job(BaseModel):
     watched: bool = False  # a company you applied to (its board keeps being checked)
     applied_elsewhere: int = 0  # how many OTHER roles at this company you marked Applied
     yc_batch: str = ""  # e.g. "W24" for a Y Combinator company
+    sector: str = ""  # "university" or "government"; "" for a company
     match_label: Optional[str] = None  # your verdict on the match: "good", "bad" or none
     also_in: str = ""  # the same role's other cities, "; "-separated (their own rows are folded into this one)
 

@@ -1,9 +1,9 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { api, type DraftKind, type Job } from "@/lib/api";
-import { DEFAULT_FILTERS, type Filters } from "@/lib/filters";
+import { DEFAULT_FILTERS, PUBLIC_DAYS, type Filters, type Sector } from "@/lib/filters";
 import { useDebounced } from "@/lib/useDebounced";
 import { useJobEditing, type Notice } from "@/lib/useJobEditing";
 import { useSignedIn } from "@/lib/auth/useSignedIn";
@@ -21,10 +21,13 @@ let memoryShown: boolean | null = null; // used when storage is blocked
 function filtersShown(): boolean {
   if (memoryShown !== null) return memoryShown;
   try {
-    return window.localStorage.getItem(FILTERS_KEY) !== "0";
+    const saved = window.localStorage.getItem(FILTERS_KEY);
+    if (saved !== null) return saved !== "0";
   } catch {
-    return true;
+    /* storage blocked: decide by screen size below */
   }
+  // Not chosen yet: open beside the jobs on wide screens; closed on phones, where it would push the jobs off screen
+  return window.matchMedia?.("(min-width: 768px)").matches ?? true;
 }
 function setFiltersShown(shown: boolean): void {
   try {
@@ -40,23 +43,90 @@ function subscribeFilters(callback: () => void): () => void {
   return () => filterListeners.delete(callback);
 }
 
+const KINDS: { value: Sector; label: string }[] = [
+  { value: "public", label: "All" },
+  { value: "university", label: "Universities" },
+  { value: "government", label: "Government" },
+];
+
+function PublicSectorIntro({ sector, onChange }: { sector: Sector; onChange: (sector: Sector) => void }) {
+  return (
+    <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm dark:border-emerald-900 dark:bg-emerald-950/30">
+      <p>
+        <span className="font-medium">Universities are exempt from the H-1B cap:</span> they can sponsor a visa at any
+        time of year, with no lottery. Most government agencies don&rsquo;t sponsor, so check each posting.
+      </p>
+      <div role="group" aria-label="Kind of employer" className="flex gap-1">
+        {KINDS.map((k) => (
+          <button
+            key={k.value}
+            onClick={() => onChange(k.value)}
+            aria-pressed={sector === k.value}
+            className={`rounded-md px-3 py-1 ${
+              sector === k.value
+                ? "bg-emerald-700 text-white"
+                : "border border-emerald-300 hover:bg-emerald-100 dark:border-emerald-800 dark:hover:bg-emerald-900/40"
+            }`}
+          >
+            {k.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Stat({ label, value }: { label: string; value: number | undefined }) {
   return (
     <div className="rounded-lg border border-zinc-200 px-4 py-2 dark:border-zinc-800">
-      <div className="text-xl font-semibold">{value?.toLocaleString() ?? "–"}</div>
+      <div className="text-xl font-semibold">
+        {value === undefined ? (
+          <span
+            className="inline-block h-6 w-10 animate-pulse rounded bg-zinc-200 align-middle dark:bg-zinc-800"
+            aria-label="Loading"
+          />
+        ) : (
+          value.toLocaleString()
+        )}
+      </div>
       <div className="text-xs text-zinc-500">{label}</div>
     </div>
   );
 }
 
-export default function JobsView() {
-  const [outreach, setOutreach] = useState<{ job: Job; kind: DraftKind } | null>(null);
+/** The job board. `scope` "company" is the Jobs tab; "public" is the Universities & government tab, the same board
+ * limited to universities and government employers, with a switch between the two kinds. */
+export default function JobsView({ scope = "company" }: { scope?: "company" | "public" }) {
+  const [outreach, setOutreach] = useState<{
+    job: Job;
+    kind: DraftKind;
+  } | null>(null);
   const who = useSignedIn();
   const signedOut = who.enabled && !who.signedIn && !who.pending; // the public board: this week's jobs, read-only
-  const me = useQuery({ queryKey: ["me", who.email], queryFn: api.me, enabled: who.signedIn });
+  const me = useQuery({
+    queryKey: ["me", who.email],
+    queryFn: api.me,
+    enabled: who.signedIn,
+  });
   const isOwner = !who.enabled || Boolean(me.data?.is_owner);
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [chosen, setFilters] = useState<Filters>({
+    ...DEFAULT_FILTERS,
+    sector: scope,
+  });
+  // Signed out, the API shows the newest jobs from the last week: show the filters as they really apply, so the
+  // panel, the banner and the rows agree.
+  const filters: Filters = useMemo(
+    () =>
+      signedOut
+        ? {
+            ...chosen,
+            sort: "newest",
+            sinceDays: chosen.sinceDays > 0 ? chosen.sinceDays : PUBLIC_DAYS,
+          }
+        : chosen,
+    [chosen, signedOut],
+  );
   const [page, setPage] = useState(0);
   const [bulkValue, setBulkValue] = useState("Yes");
   const [notice, setNotice] = useState<Notice>(null);
@@ -92,7 +162,7 @@ export default function JobsView() {
   const showFilters = useSyncExternalStore(subscribeFilters, filtersShown, () => true);
 
   const changeFilters = (next: Filters) => {
-    setFilters(next);
+    setFilters(signedOut ? { ...next, sort: chosen.sort } : next); // keep the sort a person chose for after sign-in
     setPage(0);
   };
   return (
@@ -127,12 +197,15 @@ export default function JobsView() {
         <section className="min-w-0 flex-1 space-y-4">
           {signedOut && (
             <p className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm dark:border-blue-900 dark:bg-blue-950/30">
-              You&rsquo;re seeing US tech jobs posted in the last 7 days, newest first.{" "}
+              You&rsquo;re seeing US tech jobs posted in the last {filters.sinceDays} days, newest first.{" "}
               <Link href="/sign-in" className="font-medium text-blue-700 underline dark:text-blue-400">
                 Sign in
               </Link>{" "}
               to track jobs, upload your resume for matches ranked to you, and draft LinkedIn notes and emails.
             </p>
+          )}
+          {scope === "public" && (
+            <PublicSectorIntro sector={filters.sector} onChange={(sector) => changeFilters({ ...filters, sector })} />
           )}
           <div className="flex flex-wrap gap-3">
             <Stat label="Jobs shown" value={jobs.data?.stats.total} />
@@ -193,6 +266,15 @@ export default function JobsView() {
             </p>
           )}
 
+          {jobs.isPending && !jobs.isError && (
+            <p
+              role="status"
+              className="rounded-md bg-zinc-100 px-3 py-2 text-sm text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300"
+            >
+              Loading jobs&hellip; The API runs on a free server that sleeps when no one is using it, so the first load
+              can take up to a minute.
+            </p>
+          )}
           {jobs.data && jobs.data.rows.length === 0 ? (
             <p className="py-10 text-center text-zinc-500">
               No jobs match. Loosen the filters, or fetch new jobs if the database is empty.

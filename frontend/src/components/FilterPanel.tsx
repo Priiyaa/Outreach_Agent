@@ -95,10 +95,10 @@ export default function FilterPanel({ meta, filters, onChange, personal = true }
           onChange={(e) => set("location", e.target.value)}
         />
         <label className="flex items-center justify-between gap-2 text-sm">
-          Posted in the last N days (0 = any)
+          {personal ? "Posted in the last N days (0 = any)" : "Posted in the last N days"}
           <input
             type="number"
-            min={0}
+            min={personal ? 0 : 1}
             className={`${input} w-16`}
             value={filters.sinceDays}
             onChange={(e) => set("sinceDays", Math.max(0, Number(e.target.value) || 0))}

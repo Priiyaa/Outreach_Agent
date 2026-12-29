@@ -21,10 +21,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full">
         <Providers>
           <header className="border-b border-zinc-200 dark:border-zinc-800">
-            <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-6 px-4 py-3">
+            <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
               <h1 className="text-lg font-semibold">Job search</h1>
-              <nav className="flex gap-4" aria-label="Main">
+              {/* phones: the tabs scroll sideways instead of making the whole page wider than the screen */}
+              <nav className="-mx-1 flex max-w-full gap-4 overflow-x-auto whitespace-nowrap px-1" aria-label="Main">
                 <NavLink href="/">Jobs</NavLink>
+                <NavLink href="/universities">Universities &amp; government</NavLink>
                 <NavLink href="/applied">Applied companies</NavLink>
                 <NavLink href="/profile">Profile</NavLink>
               </nav>

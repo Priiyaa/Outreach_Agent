@@ -1,0 +1,34 @@
+# Universities and government employers whose career sites need their own reader. They show on the board's
+# "Universities & government" tab, not the main Jobs tab. Universities and agencies already read through Workday
+# (companies.discovered.yaml) are sorted into that tab by name; `sector` here sets it explicitly.
+
+successfactors:
+  - {name: State of Florida, slug: jobs.myflorida.com, sector: government}
+
+sitemap:
+  - name: University of Florida
+    slug: explore.jobs.ufl.edu
+    sector: university
+    path_prefix: /jobs/
+    strip_suffix: -florida-united-states
+    default_location: Florida
+    places:
+      main-campus-gainesville-fl: Gainesville, FL
+      gainesville-fl: Gainesville, FL
+      jacksonville-campus: Jacksonville, FL
+      jupiter-fl-palm-beach: Jupiter, FL
+      palm-beach: Palm Beach County, FL
+      st-johns: St. Johns County, FL
+      ocala-fl-marion: Ocala, FL
+      marion: Marion County, FL
+      lake: Lake County, FL
+      volusia: Volusia County, FL
+      duval: Jacksonville, FL
+      alachua: Alachua County, FL
+      hillsborough: Hillsborough County, FL
+      collier: Collier County, FL
+      orange: Orlando, FL
+      pinellas: Pinellas County, FL
+      miami-dade: Miami, FL
+      broward: Broward County, FL
+      leon: Tallahassee, FL

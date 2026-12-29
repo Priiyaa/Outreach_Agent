@@ -42,6 +42,8 @@ class JobFilters:
         min_score: int = Query(0, ge=0, le=100),
         watched: bool = False,
         yc: bool = False,
+        # "company" (the Jobs tab), "public" (the Universities & government tab), "university" or "government"
+        sector: Literal["", "company", "public", "university", "government"] = "",
         company: str = Query("", max_length=200),  # one company (its key), e.g. from the Applied companies page
         profile_id: str = Depends(active_profile_id),
     ) -> None:
@@ -54,7 +56,7 @@ class JobFilters:
             cs_related_only=cs_only, us_only=us_only, include_internships=internships,
             include_closed=closed, search=search, location=location, since_days=since_days or None,
             profile=profile_id, matches_only=sort == "match", min_score=min_score,
-            watched_only=watched, yc_only=yc, company_key=company,
+            watched_only=watched, yc_only=yc, sector=sector, company_key=company,
         )
 
 

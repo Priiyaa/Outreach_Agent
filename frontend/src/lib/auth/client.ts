@@ -28,24 +28,38 @@ export function authClient(): ReturnType<typeof createAuthClient> {
 }
 
 let cached: { token: string; expires: number } | null = null;
+let signedOutUntil = 0; // when we last found no one signed in, so a signed-out visitor isn't asked again on every call
+let inFlight: Promise<string | null> | null = null; // calls made together share one lookup
+const SIGNED_OUT_RECHECK_MS = 5 * 60_000;
 
 /** A short-lived sign-in token for the API (Neon Auth issues 15-minute tokens), or null when signed out. Reused
- * until a minute before it expires. */
+ * until a minute before it expires. Asks for a token only when there is a session: asking while signed out answers
+ * 401, which filled a visitor's console with errors on every call. */
 export async function apiToken(): Promise<string | null> {
   if (!signInEnabled()) return null;
   if (cached && cached.expires - Date.now() > 60_000) return cached.token;
+  if (Date.now() < signedOutUntil) return null;
+  inFlight ??= fetchToken().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+async function fetchToken(): Promise<string | null> {
+  cached = null;
   try {
-    const { data } = await authClient().token();
-    const token = data?.token ?? null;
-    if (!token) {
-      cached = null;
+    const session = await authClient().getSession();
+    if (!session.data?.user) {
+      signedOutUntil = Date.now() + SIGNED_OUT_RECHECK_MS;
       return null;
     }
+    const { data } = await authClient().token();
+    const token = data?.token ?? null;
+    if (!token) return null;
     const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     cached = { token, expires: (payload.exp ?? 0) * 1000 };
     return token;
   } catch {
-    cached = null;
     return null;
   }
 }
@@ -53,4 +67,5 @@ export async function apiToken(): Promise<string | null> {
 /** Forget the cached token (after signing in or out). */
 export function clearApiToken(): void {
   cached = null;
+  signedOutUntil = 0;
 }

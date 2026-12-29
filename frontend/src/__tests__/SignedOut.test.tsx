@@ -57,9 +57,16 @@ function renderWith(ui: React.ReactNode) {
 }
 
 it("shows the public board read-only, with a way to sign in", async () => {
-  renderWith(<JobsView />);
-  expect(await screen.findByRole("link", { name: "Software Engineer" })).toBeInTheDocument();
-  expect(screen.getByText(/posted in the last 7 days/)).toBeInTheDocument();
+  const calls = renderWith(<JobsView />);
+  // a card (phones) and a table row (wider screens); CSS picks one
+  expect((await screen.findAllByRole("link", { name: "Software Engineer" }))[0]).toBeInTheDocument();
+  expect(screen.getByText(/posted in the last 7 days, newest first/)).toBeInTheDocument();
+  // what the banner says is what the filters show and what is asked for
+  expect(screen.getByLabelText(/Posted in the last N days/)).toHaveValue(7);
+  const jobsCall = calls.find((u) => u.includes("/api/jobs?"))!;
+  expect(jobsCall).toContain("sort=newest");
+  expect(jobsCall).toContain("since_days=7");
+  expect(calls.some((u) => u.includes("/token"))).toBe(false); // no sign-in token asked for while signed out
   expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
   expect(screen.queryByLabelText(/Status for/)).toBeNull(); // no tracking, notes, labels or drafts
   expect(screen.queryByLabelText(/Sponsorship note for/)).toBeNull();

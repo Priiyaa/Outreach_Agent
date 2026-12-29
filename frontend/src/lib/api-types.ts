@@ -557,6 +557,11 @@ export interface components {
              * @default
              */
             yc_batch: string;
+            /**
+             * Sector
+             * @default
+             */
+            sector: string;
             /** Match Label */
             match_label?: string | null;
             /**
@@ -1030,6 +1035,7 @@ export interface operations {
                 min_score?: number;
                 watched?: boolean;
                 yc?: boolean;
+                sector?: "" | "company" | "public" | "university" | "government";
                 company?: string;
             };
             header?: {
@@ -1114,6 +1120,7 @@ export interface operations {
                 min_score?: number;
                 watched?: boolean;
                 yc?: boolean;
+                sector?: "" | "company" | "public" | "university" | "government";
                 company?: string;
             };
             header?: {
@@ -1198,6 +1205,7 @@ export interface operations {
                 min_score?: number;
                 watched?: boolean;
                 yc?: boolean;
+                sector?: "" | "company" | "public" | "university" | "government";
                 company?: string;
             };
             header?: {

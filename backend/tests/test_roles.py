@@ -1,13 +1,13 @@
 import pytest
 
-from app.services.roles import classify_cs_role, is_excluded_title, tech_terms
+from app.services.roles import classify_cs_role, is_excluded_title, tech_terms, title_family
 
 PYTHON_JD = "You will build APIs and data pipelines in Python and SQL, deployed on AWS."
 
 
 @pytest.mark.parametrize("title", [
     "Software Engineer", "Full Stack Engineer", "Full-Stack Developer", "Senior Engineer, Full-Stack - Forge (R6244)",
-    "Machine Learning Engineer", "AI Engineer", "Research Scientist Graduate - 2027", "Member of Technical Staff - SDK",
+    "Machine Learning Engineer", "AI Engineer", "Research Engineer Graduate - 2027", "Research Scientist, Machine Learning", "Member of Technical Staff - SDK",
     "Data Engineer", "Site Reliability Engineer", "Security Engineer", "Forward Deployed Engineer", "Build Engineer II",
     "GenAI Engineer (Python)", "iOS Engineer", "Embedded Software Engineer", "Electrical Systems Software Engineer",
 ])
@@ -58,3 +58,32 @@ def test_platform_prefixed_developer_titles_are_kept(title):
 
 def test_developer_without_a_tech_prefix_is_not_enough():
     assert not classify_cs_role("Real Estate Developer", "", "")[0]
+
+
+def test_research_scientist_needs_computing_evidence():
+    """Biology and chemistry labs say "Research Scientist" too, so the title alone is not enough."""
+    assert not classify_cs_role("Research Scientist Graduate - 2027", "", "")[0]
+    assert classify_cs_role("Research Scientist Graduate - 2027", "", "We train models in PyTorch with Python and SQL.")[0]
+    assert classify_cs_role("Research Scientist", "Machine Learning", "")[0]
+
+
+@pytest.mark.parametrize("title", [
+    "Research Scientist – Membrane Biochemistry and Parasitology", "Associate Research Scientist, Stem Cells",
+    "Biomedical Engineer", "Molecular Biology Research Associate", "Computational Biologist",
+])
+def test_lab_science_roles_are_not_tech_even_with_python_in_the_description(title):
+    assert not classify_cs_role(title, "Research", PYTHON_JD)[0]
+
+
+@pytest.mark.parametrize("title", ["Bioinformatics Software Engineer", "Machine Learning Scientist, Protein Design"])
+def test_lab_science_titles_that_say_computing_stay(title):
+    assert classify_cs_role(title, "", "")[0]
+
+
+@pytest.mark.parametrize("title, family", [
+    ("Software Engineer 1", "Software"), ("Machine Learning Engineer", "ML/AI"), ("Agentic AI Engineer", "Agentic AI"),
+    ("Data Scientist", "Data"), ("Site Reliability Engineer", "Infra/Security"), ("Research Engineer", "Research"),
+    ("Symitar Programmer Analyst I", "Software"), ("Technologist", "Other tech"),
+])
+def test_every_tech_title_gets_a_role_family(title, family):
+    assert title_family(title) == family

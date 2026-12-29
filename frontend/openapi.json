@@ -380,6 +380,23 @@
             }
           },
           {
+            "name": "sector",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "",
+                "company",
+                "public",
+                "university",
+                "government"
+              ],
+              "type": "string",
+              "default": "",
+              "title": "Sector"
+            }
+          },
+          {
             "name": "company",
             "in": "query",
             "required": false,
@@ -667,6 +684,23 @@
               "type": "boolean",
               "default": false,
               "title": "Yc"
+            }
+          },
+          {
+            "name": "sector",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "",
+                "company",
+                "public",
+                "university",
+                "government"
+              ],
+              "type": "string",
+              "default": "",
+              "title": "Sector"
             }
           },
           {
@@ -963,6 +997,23 @@
               "type": "boolean",
               "default": false,
               "title": "Yc"
+            }
+          },
+          {
+            "name": "sector",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "",
+                "company",
+                "public",
+                "university",
+                "government"
+              ],
+              "type": "string",
+              "default": "",
+              "title": "Sector"
             }
           },
           {
@@ -2139,6 +2190,11 @@
           "yc_batch": {
             "type": "string",
             "title": "Yc Batch",
+            "default": ""
+          },
+          "sector": {
+            "type": "string",
+            "title": "Sector",
             "default": ""
           },
           "match_label": {
