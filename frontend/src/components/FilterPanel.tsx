@@ -17,21 +17,35 @@ function CheckGroup({
   options,
   selected,
   onToggle,
+  unavailable = [],
+  note,
 }: {
   legend: string;
   options: [value: string, label: string][];
   selected: string[];
   onToggle: (value: string) => void;
+  /** Options that can't apply right now: shown greyed out and unticked. */
+  unavailable?: string[];
+  note?: string;
 }) {
   return (
     <fieldset className="space-y-1">
       <legend className="mb-1 text-sm font-semibold">{legend}</legend>
-      {options.map(([value, label]) => (
-        <label key={value} className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={selected.includes(value)} onChange={() => onToggle(value)} />
-          {label}
-        </label>
-      ))}
+      {options.map(([value, label]) => {
+        const off = unavailable.includes(value);
+        return (
+          <label key={value} className={`flex items-center gap-2 text-sm ${off ? "text-zinc-400" : ""}`}>
+            <input
+              type="checkbox"
+              checked={!off && selected.includes(value)}
+              disabled={off}
+              onChange={() => onToggle(value)}
+            />
+            {label}
+          </label>
+        );
+      })}
+      {note && <p className="text-xs text-zinc-500">{note}</p>}
     </fieldset>
   );
 }
@@ -41,7 +55,19 @@ const input = "w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1
 export default function FilterPanel({ meta, filters, onChange, personal = true }: Props) {
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => onChange({ ...filters, [key]: value });
   const same = (values: string[]): [string, string][] => values.map((v) => [v, v]);
-  const all = (key: ListKey): string[] => (meta ? (key === "status" ? Object.keys(meta.status) : meta[key]) : []);
+  // Best match lists only jobs scored for you, and the score leaves out roles above your level: "Experienced" can't
+  // apply there, so it isn't offered (it looked ticked and did nothing).
+  const bestMatch = personal && filters.sort === "match";
+  const unavailable = (key: ListKey): string[] => (key === "experience" && bestMatch ? ["Experienced"] : []);
+  const all = (key: ListKey): string[] =>
+    (meta ? (key === "status" ? Object.keys(meta.status) : meta[key]) : []).filter(
+      (v) => !unavailable(key).includes(v),
+    );
+  // Switching to best match drops "Experienced" from the experience choice: there it would only empty the board.
+  const changeSort = (sort: Filters["sort"]) => {
+    const experience = sort === "match" ? filters.experience.filter((v) => v !== "Experienced") : filters.experience;
+    onChange({ ...filters, sort, experience });
+  };
   // An empty list means "all" to the API, so show it as every box checked.
   const shown = (key: ListKey): string[] => (filters[key].length ? filters[key] : all(key));
   const toggle = (key: ListKey) => (value: string) => {
@@ -61,7 +87,7 @@ export default function FilterPanel({ meta, filters, onChange, personal = true }
               <select
                 className={`${input} w-40`}
                 value={filters.sort}
-                onChange={(e) => set("sort", e.target.value as Filters["sort"])}
+                onChange={(e) => changeSort(e.target.value as Filters["sort"])}
               >
                 <option value="match">Best match for me</option>
                 <option value="newest">Newest first</option>
@@ -112,6 +138,8 @@ export default function FilterPanel({ meta, filters, onChange, personal = true }
             options={same(meta.experience)}
             selected={shown("experience")}
             onToggle={toggle("experience")}
+            unavailable={unavailable("experience")}
+            note={bestMatch ? "Best match leaves out roles above your level. Sort by newest to see them." : undefined}
           />
           <CheckGroup
             legend="Sponsors visas?"
