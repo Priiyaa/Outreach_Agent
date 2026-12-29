@@ -63,9 +63,13 @@ def test_tokens_are_checked(client):
                                                        "is_owner": False, "auth_mode": "neon",
                                                        "board_drafts": False}
     assert api.get("/api/me", headers=OWNER).json()["is_owner"]  # OWNER_EMAIL, compared without case
+    assert api.get("/api/me").json()["signed_in"] is False  # no token: a visitor
+    # a token that doesn't check out is turned down, not answered with the public board: the page then gets a fresh
+    # token and asks again, instead of showing you the visitor's list while you're signed in
     for bad in (as_("x", "x@example.com", key=OTHER_KEY), as_("x", "x@example.com", expires_in=-60),
-                {"Authorization": "Bearer not-a-token"}, {}):
-        assert api.get("/api/me", headers=bad).json()["signed_in"] is False
+                {"Authorization": "Bearer not-a-token"}):
+        assert api.get("/api/me", headers=bad).status_code == 401
+        assert api.get("/api/jobs", headers=bad, params={"sort": "match"}).status_code == 401
 
 
 def test_signed_out_visitors_get_the_public_board_only(client):

@@ -24,6 +24,24 @@ export default function SignInForm() {
     router.refresh();
   };
 
+  // A failed sign-in (sign-in not set up on this copy of the board, Google turned off, offline) says so on the page
+  // instead of failing silently with an error in the console.
+  const google = async () => {
+    setError("");
+    setBusy(true);
+    try {
+      const result = await authClient().signIn.social({
+        provider: "google",
+        callbackURL: window.location.origin + "/",
+      });
+      if (result?.error) setError(result.error.message || "Google sign-in didn't work. Try email instead.");
+    } catch {
+      setError("Sign-in isn't available here right now. Try again in a minute.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -71,11 +89,13 @@ export default function SignInForm() {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold">{mode === "sign-in" ? "Sign in" : "Create your account"}</h1>
         <p className="text-sm text-zinc-500">
-          Track jobs, get matches ranked to your resume, and draft LinkedIn notes and emails. Your tracking is yours alone.
+          Track jobs, get matches ranked to your resume, and draft LinkedIn notes and emails. Your tracking is yours
+          alone.
         </p>
       </div>
       <button
-        onClick={() => authClient().signIn.social({ provider: "google", callbackURL: window.location.origin + "/" })}
+        onClick={google}
+        disabled={busy}
         className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
       >
         Continue with Google
