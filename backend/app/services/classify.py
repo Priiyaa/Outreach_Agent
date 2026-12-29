@@ -85,17 +85,72 @@ _NEW_DESC = re.compile(
 )
 _YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:(?:-|–|—|to)\s*(\d{1,2})\s*\+?\s*)?(?:years?|yrs?)\b", re.I)
 _OPTIONAL = re.compile(r"prefer|nice to have|bonus|a plus|ideally|desired|optional", re.I)
+_COMPANY_VOICE = re.compile(r"\b(?:our\s+(?:team|company|firm|organization|group|business|people|history)|we\s+have"
+                            r"|we['’]ve|founded|for\s+over|for\s+more\s+than)\b", re.I)
+_ASKS_YOU = re.compile(r"\b(?:you|your|candidates?|applicants?|minimum|required|requirements?|must|qualifications?"
+                       r"|looking\s+for|seeking|hiring)\b",
+                       re.I)
+_OF_SCHOOL = re.compile(r"\s*(?:of\s+)?(?:education|college|school|schooling|university|degree)", re.I)
+# only when a number follows: "including 2+ years with GenAI" narrows; "(including internships) or 2+ years and a
+# Master's" (Abbott) does not, and cutting there lost the master's path
+# a line offering another path keeps all its numbers: "7 years OR Advanced degree with 5 years" (T-Mobile)
+_ALTERNATIVE = re.compile(r"\bor\s+(?:an?\s+)?(?:\w+\s+){0,2}?(?:degree|master|ms\b|phd|doctorate|bachelor|advanced|\d)", re.I)
+_NARROWING = re.compile(r"\b(?:including|incl\.?|of\s+which|with)\s+(?:at\s+least\s+|a\s+minimum\s+of\s+)?\d", re.I)
 
 
-def years_required(description: str) -> int | None:
-    """Lowest 'N years of experience' in the description. Required lines beat preferred ones."""
+# "Bachelor's degree and 7 years of related experience, master's degree and 4 years, or PhD and 1 year": one path per
+# degree. Levels: 1 bachelor's, 2 master's, 3 PhD.
+_DEGREE = re.compile(
+    r"(?P<phd>\bph\.?\s?d\b|\bdoctora(?:te|l)\b)|(?P<master>\bmaster|\bm\.?s\.?(?=\s|,|$)|\bmba\b|\bm\.?eng\b)"
+    r"|(?P<bachelor>\bbachelor|\bb\.?s\.?(?=\s|,|$)|\bb\.?a\.?(?=\s|,|$)|\bundergraduate\b|\bb\.?eng\b)",
+    re.I,
+)
+_LEVEL = {"bachelor": 1, "master": 2, "phd": 3}
+
+
+def degree_years(description: str) -> dict[int, int]:
+    """{degree level: years} for requirements that set years by degree; {} when there is no such ladder.
+    A degree counts when the years follow it in the same clause ("master's degree and 4 years")."""
+    found: dict[int, int] = {}
+    for line in (description or "").splitlines():
+        if "experience" not in line.lower() or _OPTIONAL.search(line):
+            continue
+        degrees = list(_DEGREE.finditer(line))
+        for i, m in enumerate(degrees):
+            level = _LEVEL[m.lastgroup]
+            end = degrees[i + 1].start() if i + 1 < len(degrees) else len(line)
+            years = _YEARS.search(line, m.end(), min(end, m.end() + 80))
+            if years and int(years.group(1)) <= 20:
+                found[level] = min(found.get(level, 99), int(years.group(1)))
+    return found if len(found) >= 2 else {}
+
+
+def years_required(description: str, degree_level: int = 1) -> int | None:
+    """Years of experience the posting asks of someone with this degree (1 bachelor's, 2 master's, 3 PhD).
+    A posting with a path per degree asks the lowest years of the paths the degree qualifies for (a master's holder
+    can take the bachelor's or master's path, not the PhD one). Otherwise: the lowest 'N years of experience' in the
+    description, required lines before preferred ones."""
+    ladder = degree_years(description)
+    if ladder:
+        open_paths = [years for level, years in ladder.items() if level <= degree_level]
+        return min(open_paths) if open_paths else ladder[min(ladder)]
     required: list[int] = []
     preferred: list[int] = []
     for sentence in re.split(r"[\n.;•]+", description or ""):
         if "experience" not in sentence.lower():
-            continue
+            continue  # so benefits ("401(k) match after 1 year of service") never count
+        voice, first = _COMPANY_VOICE.search(sentence), _YEARS.search(sentence)
+        if voice and first and voice.start() < first.start() and not _ASKS_YOU.search(sentence):
+            continue  # "Our team, with more than 15 years of experience, ..." describes the company, not the ask
+        # "5+ years of software engineering, including 2+ years with GenAI": the part after "including" narrows the
+        # main ask, it doesn't lower it. Alternatives ("5 years with a bachelor's or 3 with a master's") are kept.
+        head = _NARROWING.split(sentence, 1)[0]
+        if _YEARS.search(head) and not _ALTERNATIVE.search(sentence):
+            sentence = head
         for match in _YEARS.finditer(sentence):
             low = int(match.group(1))
+            if _OF_SCHOOL.match(sentence, match.end()):
+                continue  # "experience may substitute for 1 year of education" is not an ask
             if low <= 20:
                 (preferred if _OPTIONAL.search(sentence) else required).append(low)
     pool = required or preferred

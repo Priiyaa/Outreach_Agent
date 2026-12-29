@@ -5,6 +5,7 @@ What it reads:
   skills            every skill in the match vocabulary the resume names, weighted by how often it comes up
   years_experience  merged date ranges ("May 2024 - Present") outside the education section
   has_phd           a PhD / doctorate anywhere in the text
+  has_masters       a master's degree (MS, MBA, MEng, MTech) in the education section
   location          "City, ST" in the header, added to the preferred locations
 Everything else (sponsorship, role weights, max years asked) is kept from the current profile.
 """
@@ -112,6 +113,7 @@ def skill_weights(text: str) -> dict[str, int]:
 
 
 _PHD = re.compile(r"\bph\.?\s?d\b|doctor\s+of\s+philosophy", re.I)
+_MASTERS = re.compile(r"\bmaster(?:'?s)?\b|\bm\.?s\.?\s+(?:in|of)\b|\bm\.s\.|\bmba\b|\bm\.?eng\b|\bm\.?tech\b", re.I)
 _CITY_STATE = re.compile(r"\b([A-Z][A-Za-z.]+(?:\s[A-Z][A-Za-z.]+){0,2}),\s*([A-Z]{2})\b")
 
 
@@ -140,6 +142,7 @@ def draft_profile(text: str, current: Profile | None, today: date | None = None)
         "max_years_required": base.max_years_required,
         "needs_sponsorship": base.needs_sponsorship,
         "has_phd": bool(_PHD.search(education or text)),
+        "has_masters": bool(_MASTERS.search(education or text)),
         "preferred_locations": locations,
         "role_weights": dict(base.role_weights),
         "skills": skill_weights(text),

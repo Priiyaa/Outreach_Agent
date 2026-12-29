@@ -21,6 +21,11 @@ from .classify import EXP_EXPERIENCED, EXP_NEW, SPONSOR_NO, SPONSOR_YES, is_seni
 
 WEIGHTS = {"role": 30, "skills": 35, "seniority": 15, "sponsorship": 8, "freshness": 7, "location": 5}
 PHD_PENALTY = 15
+# Each year a posting asks beyond your experience costs this many points (up to EXPERIENCE_GAP_MAX), so a job that fits
+# your skills but wants 5 years when you have 2 ranks well below one you qualify for. Jobs asking more than
+# max_years_required are hidden before scoring.
+EXPERIENCE_GAP_PENALTY = 8
+EXPERIENCE_GAP_MAX = 30
 # Skill coverage: a job is only ranked on its merits when you have more than half of the skills its description names
 # AND at least half of the ones it treats as core (not "nice to have"); otherwise it loses SKILL_GAP_PENALTY points.
 MIN_SKILL_COVERAGE = 0.5
@@ -114,12 +119,18 @@ class Profile:
     max_years_required: int = 2
     needs_sponsorship: bool = True
     has_phd: bool = False
+    has_masters: bool = False  # sets which path counts when a posting asks different years per degree
     preferred_locations: list[str] = field(default_factory=list)
     role_weights: dict[str, float] = field(default_factory=dict)
     skills: dict[str, float] = field(default_factory=dict)
     weights: dict[str, float] = field(default_factory=dict)  # overrides of WEIGHTS, e.g. tuned on your labels
     languages: list[str] = field(default_factory=list)  # spoken languages besides English, e.g. ["hindi"]
     resume_id: Optional[int] = None  # the uploaded resume this profile was built from (resume_uploads.id)
+
+    @property
+    def degree_level(self) -> int:
+        """1 bachelor's, 2 master's, 3 PhD: the highest degree, for postings that ask different years per degree."""
+        return 3 if self.has_phd else 2 if self.has_masters else 1
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.skills) - set(_SKILL_RE))
@@ -253,7 +264,7 @@ def score_parts(profile: Profile, row, now: Optional[datetime] = None,
         return None  # manager / devrel, or a senior level number ("Engineer 5"; level 3+ unless levels.yaml says otherwise)
     if required_language(title, description, profile.languages):
         return None  # asks for a spoken language you don't list
-    years = years_required(description)
+    years = years_required(description, profile.degree_level)
     if years is not None and years > profile.max_years_required:
         return None
     if profile.needs_sponsorship and row["sponsorship"] == SPONSOR_NO:
@@ -288,7 +299,9 @@ def score_parts(profile: Profile, row, now: Optional[datetime] = None,
     elif years is not None and years <= max(profile.years_experience, 1):
         parts["seniority"], why = 1.0, f"{years}+ yrs asked"
     elif years is not None:
-        parts["seniority"], why = 0.6, f"{years}+ yrs asked"
+        gap = years - max(profile.years_experience, 1)
+        parts["seniority"], why = 0.3, f"{years}+ yrs asked, you have {profile.years_experience}"
+        penalty += min(gap * EXPERIENCE_GAP_PENALTY, EXPERIENCE_GAP_MAX)
     else:
         parts["seniority"], why = 0.6, "level not stated"
     reasons.append(why)

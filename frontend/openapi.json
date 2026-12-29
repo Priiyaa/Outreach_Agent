@@ -2571,6 +2571,11 @@
             "title": "Has Phd",
             "default": false
           },
+          "has_masters": {
+            "type": "boolean",
+            "title": "Has Masters",
+            "default": false
+          },
           "preferred_locations": {
             "items": {
               "type": "string"
