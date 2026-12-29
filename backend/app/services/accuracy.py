@@ -161,6 +161,10 @@ def judge(generate: Callable[[str], str], row: dict, description: str) -> dict:
         data = json.loads(re.sub(r"^```(?:json)?|```$", "", generate(prompt).strip()).strip())
     except (ValueError, TypeError):
         return {}
+    if isinstance(data, list):  # some replies wrap the object in a list
+        data = data[0] if data else {}
+    if not isinstance(data, dict):
+        return {}
     years = data.get("years")
     return {"tech": bool(data.get("tech")), "us": bool(data.get("us")),
             "experience": str(data.get("experience") or "Unclear"), "sponsorship": str(data.get("sponsorship") or

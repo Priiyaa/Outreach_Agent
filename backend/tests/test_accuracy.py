@@ -75,6 +75,8 @@ def test_judge_reply_is_read_and_a_bad_reply_is_skipped():
     v = accuracy.judge(lambda prompt: reply, job(1), "We will not sponsor. 5+ years of experience.")
     assert v["sponsorship"] == "No" and v["years"] == 5 and v["experience"] == "Experienced"
     assert accuracy.judge(lambda prompt: "not json", job(1), "") == {}
+    assert accuracy.judge(lambda prompt: "[" + reply.strip("`json\n") + "]", job(1), "")["years"] == 5  # list reply
+    assert accuracy.judge(lambda prompt: '"just text"', job(1), "") == {}
 
 
 def test_truth_is_filled_where_board_and_judge_agree_and_scored():

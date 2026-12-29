@@ -566,11 +566,24 @@ def cmd_accuracy(args, cfg: dict) -> None:
         if judge is None:
             print("\nNo LLM judge (set llm.provider and GEMINI_API_KEY); labels are not checked. Use --no-judge to hide this.")
         else:
+            import json
+
             from .services.llm import LLMUnavailable
+            # every verdict is saved as it comes, so a re-run (same jobs) doesn't pay for the ones already judged
+            cache_path = ROOT / cfg.get("eval_dir", "data/eval") / "accuracy_judge_cache.json"
+            cache = json.loads(cache_path.read_text()) if cache_path.exists() else {}
             print(f"\nJudging {len(picked)} postings with {judge.model} (paced to the free tier) ...")
             for k, r in enumerate(picked, 1):
+                key = f"{judge.model}:{r['id']}"
+                if key in cache:
+                    verdicts[r["id"]] = cache[key]
+                    continue
                 try:
                     verdicts[r["id"]] = accuracy.judge(judge._generate, r, descriptions.get(r["id"], ""))
+                    if verdicts[r["id"]]:
+                        cache[key] = verdicts[r["id"]]
+                        cache_path.parent.mkdir(parents=True, exist_ok=True)
+                        cache_path.write_text(json.dumps(cache))
                 except LLMUnavailable as exc:
                     print(f"  judge stopped after {k - 1}: {exc}")
                     break
