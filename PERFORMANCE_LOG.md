@@ -160,3 +160,46 @@ Code: 68756d4 + local changes. Cold start: 0.4 s (the server was already awake),
 | job list, newest | 100 | 285 ms | 420 ms | 502 ms | 0 |
 | job list, search 'python' | 100 | 281 ms | 424 ms | 648 ms | 0 |
 | universities & government | 100 | 285 ms | 433 ms | 616 ms | 0 |
+
+### 2026-12-29 · pre-push check · deployed code (1537bbc) vs local changes · same data, read-only
+
+What changed in this batch: job list hides list-site rows (a subquery on saved/applied), bigger sponsorship and
+years rules, degree-aware years, a token retry on 401. Both copies of the API ran side by side on this Mac against
+the production Neon database (read-only connection, one-person mode so the owner's scores are used), two rounds,
+alternating, 50 requests per endpoint per round.
+
+**API, through the network (P50 / P95)**
+
+| endpoint | before r1 | after r1 | before r2 | after r2 |
+|---|---|---|---|---|
+| job list, best match | 119 / 131 ms | 113 / 126 ms | 117 / 134 ms | 109 / 124 ms |
+| job list, newest | 123 / 149 ms | 120 / 135 ms | 121 / 132 ms | 119 / 152 ms |
+| job list, search 'python' | 118 / 140 ms | 111 / 185 ms | 118 / 132 ms | 109 / 135 ms |
+| universities & government | 98 / 119 ms | 98 / 154 ms | 100 / 113 ms | 100 / 113 ms |
+
+Same within noise (−2 to −8 ms at P50). The P95 spikes in "after r1" did not repeat in round 2: network.
+
+**Inside the database** (`scripts/db_breakdown.py`, 50 runs each, server time from EXPLAIN ANALYZE)
+
+| step | before P50 / P95 | after P50 / P95 |
+|---|---|---|
+| server time: counts (job_stats) | 3.4 / 3.7 ms | 1.4 / 1.5 ms |
+| server time: 100 rows (query_jobs) | 5.1 / 5.4 ms | 2.6 / 2.8 ms |
+| query, timed: counts | 38.6 / 53.2 ms | 36.0 / 42.2 ms |
+| query, timed: 100 rows | 44.9 / 66.5 ms | 37.5 / 45.7 ms |
+
+Faster, not slower: hiding the list-site rows leaves fewer rows to count and sort, which outweighs the extra subquery.
+Network round trips (~35 ms each from this Mac) still dominate.
+
+**Rules** (`app.cli latency --fake`, same local SQLite snapshot, 2,500 jobs, three runs each)
+
+| step | before P50 / P95 | after P50 / P95 |
+|---|---|---|
+| label one job | 0.7 / 6.5–6.6 ms | 0.8–0.9 / 8.8–9.1 ms |
+| score one job | 0.0 / 15.8 ms | 0.0 / 18.1 ms |
+| job list on SQLite, best match | 36.6 / 38.4 ms | 35.3 / 57.6 ms |
+
+Labelling is about +0.1 ms at P50 and +2.5 ms at P95 per job (longer regexes). It runs in the scheduled fetch, not
+when someone opens the board: a full re-label of ~4,400 jobs is a few seconds either way.
+
+**Verdict:** no latency regression for visitors; the database part is about 2× quicker.
