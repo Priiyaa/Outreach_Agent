@@ -1,6 +1,7 @@
 const getSession = vi.fn();
-const token = vi.fn();
-vi.mock("@neon/auth/next", () => ({ createAuthClient: () => ({ getSession, token }) }));
+vi.mock("@neon/auth/next", () => ({ createAuthClient: () => ({ getSession }) }));
+const token = vi.fn(); // the site's /api/auth/token, asked directly
+vi.stubGlobal("fetch", (url: string) => token(url));
 
 const jwt = (exp: number) => `h.${btoa(JSON.stringify({ exp }))}.s`;
 
@@ -55,4 +56,25 @@ it("a failed session lookup is not remembered as signed out", async () => {
   expect(await apiToken()).toBeNull();
   getSession.mockResolvedValue({ data: { user: { id: "u" }, session: { token: t } } });
   expect(await apiToken()).toBe(t); // asked again straight away
+});
+
+it("a session from the sign-in cookie cache (no JWT on it): asks /api/auth/token directly", async () => {
+  const t = jwt(Date.now() / 1000 + 900);
+  getSession.mockResolvedValue({ data: { user: { id: "u" }, session: { token: "opaque-session-id" } } });
+  token.mockResolvedValue(new Response(JSON.stringify({ token: t })));
+  const { apiToken } = await client();
+  expect(await apiToken()).toBe(t);
+  expect(token).toHaveBeenCalledWith("/api/auth/token");
+  expect(await apiToken()).toBe(t); // reused
+  expect(token).toHaveBeenCalledTimes(1);
+});
+
+it("signed in but no token to be had: an error, not a quiet visit as signed out", async () => {
+  getSession.mockResolvedValue({ data: { user: { id: "u" }, session: { token: "opaque-session-id" } } });
+  token.mockResolvedValue(new Response("{}", { status: 401 }));
+  const { apiToken } = await client();
+  await expect(apiToken()).rejects.toThrow(/couldn't get your sign-in token/);
+  const t = jwt(Date.now() / 1000 + 900);
+  token.mockResolvedValue(new Response(JSON.stringify({ token: t })));
+  expect(await apiToken()).toBe(t); // nothing remembered: the next call tries again
 });
