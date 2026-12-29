@@ -1,6 +1,6 @@
 import type { components } from "./api-types";
 import { getAccessCode } from "./auth";
-import { apiToken, noteAuthMode, signInEnabled } from "./auth/client";
+import { SIGN_IN_ENABLED, apiToken, noteAuthMode, signInEnabled } from "./auth/client";
 import { type Filters, toParams } from "./filters";
 
 type Schemas = components["schemas"];
@@ -53,7 +53,8 @@ function knowAuthMode(): Promise<void> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  if (path !== "/api/meta") await knowAuthMode();
+  // A build with sign-in switched on already knows to send the token: don't wait for /api/meta (slow while the API wakes)
+  if (path !== "/api/meta" && !SIGN_IN_ENABLED) await knowAuthMode();
   // signed in: your short-lived sign-in token; a one-person board: its access code, once unlocked
   const bearer = signInEnabled() ? await apiToken() : getAccessCode();
   const res = await fetch(`${API_URL}${path}`, {

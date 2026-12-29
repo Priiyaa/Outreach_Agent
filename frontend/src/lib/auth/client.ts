@@ -45,6 +45,8 @@ export async function apiToken(): Promise<string | null> {
   return inFlight;
 }
 
+/** The token from the session itself: Neon Auth puts the API token (a JWT) on the session, and its client caches and
+ * shares the session lookup, so this is one request at most (none when the page already looked). */
 async function fetchToken(): Promise<string | null> {
   cached = null;
   try {
@@ -53,12 +55,26 @@ async function fetchToken(): Promise<string | null> {
       signedOutUntil = Date.now() + SIGNED_OUT_RECHECK_MS;
       return null;
     }
-    const { data } = await authClient().token();
-    const token = data?.token ?? null;
+    const token = jwtExpiry(session.data.session?.token) ? session.data.session.token : await separateToken();
     if (!token) return null;
-    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    cached = { token, expires: (payload.exp ?? 0) * 1000 };
+    cached = { token, expires: jwtExpiry(token) ?? 0 };
     return token;
+  } catch {
+    return null;
+  }
+}
+
+/** Ask for the token on its own: only if the session didn't carry one. */
+async function separateToken(): Promise<string | null> {
+  const { data } = await authClient().token();
+  return data?.token ?? null;
+}
+
+/** When a JWT expires (ms), or null when the text isn't a JWT. */
+function jwtExpiry(token: string | undefined | null): number | null {
+  try {
+    const payload = JSON.parse(atob((token ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.exp === "number" ? payload.exp * 1000 : null;
   } catch {
     return null;
   }

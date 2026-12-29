@@ -98,8 +98,16 @@ function Toggle({
 
 export default function ProfileView() {
   const who = useSignedIn();
-  if (who.enabled && !who.signedIn) return who.pending ? null : <SignInPrompt what="your profile" />;
+  if (who.enabled && !who.signedIn) return who.pending ? <ProfileLoading /> : <SignInPrompt what="your profile" />;
   return <YourProfile />;
+}
+
+function ProfileLoading() {
+  return (
+    <p role="status" className="py-10 text-center text-sm text-zinc-500">
+      Loading your profile&hellip;
+    </p>
+  );
 }
 
 function YourProfile() {
@@ -184,6 +192,9 @@ function YourProfile() {
   const skills = Object.entries(profile.skills).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const unused = (state.data?.known_skills ?? []).filter((s) => !(s in profile.skills));
   const families = state.data?.role_families ?? Object.keys(ROLE_LABELS);
+
+  // an empty form while the saved profile is on its way looked like the profile was gone
+  if (state.isPending) return <ProfileLoading />;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-28">
